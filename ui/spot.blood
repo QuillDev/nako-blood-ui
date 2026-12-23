@@ -1,0 +1,14 @@
+/// Places on the canvas, in window coordinates.
+namespace nako.ui
+
+@derive(Copy)
+pub struct Spot { pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: f32 = 0.0, pub h: f32 = 0.0 }
+pub fn spot(x: f32, y: f32, w: f32, h: f32) -> Spot { Spot { x, y, w, h } }
+pub fn Spot.has(s: Spot, x: f32, y: f32) -> bool { x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h }
+pub fn Spot.meets(a: Spot, b: Spot) -> bool { a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
+
+/// The part of one spot inside another.
+pub fn Spot.cut(a: Spot, b: Spot) -> Spot {
+    let (x, y) = (std.f32.max(a.x, b.x), std.f32.max(a.y, b.y))
+    spot(x, y, std.f32.max(0.0, std.f32.min(a.x + a.w, b.x + b.w) - x), std.f32.max(0.0, std.f32.min(a.y + a.h, b.y + b.h) - y))
+}

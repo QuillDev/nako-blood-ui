@@ -1,0 +1,73 @@
+/// Text sizes from the browser's own measureText, sent once per face when the window opens.
+namespace ui.web
+
+const FIRST: u64 = 32
+const GLYPHS: u64 = 95
+
+/// Widths of the printable ASCII characters at 1 pt, for the regular, medium, semibold and bold faces in turn.
+pub struct WebText { pub widths: Vec<f32> = [] }
+
+@budget(max_heap_allocs: 0)
+pub fn WebText.span(t: WebText, bytes: [u8], from: u64, to: u64, face: u8, pt: f32) -> f32 {
+    let row = (if face < 4u8 { face.to_u64() } else { 0u64 }) * GLYPHS
+    let sum: f32 = 0.0
+    for i in from..to {
+        let b = bytes[i]
+        if !ui.utf8_is_lead(b) { continue }
+        let at = row + (if b >= 32u8 && b < 127u8 { b.to_u64() - FIRST } else { 65u64 })
+        sum += if at < t.widths.len() { t.widths[at] } else { 0.6 }
+    }
+    sum * pt
+}
+
+pub fn WebText.width(t: WebText, text: str, face: u8, pt: f32) -> f32 {
+    let bytes: [u8] = text
+    t.span(bytes, 0u64, bytes.len(), face, pt)
+}
+
+/// Where each line of `text` ends when no line is wider than `width`. A word longer than a line keeps its own.
+pub fn WebText.lines(t: WebText, text: str, face: u8, pt: f32, width: f32) -> Vec<(u64, u64)> {
+    let bytes: [u8] = text
+    let n = bytes.len()
+    let out: Vec<(u64, u64)> = []
+    let (start, end, at) = (0u64, 0u64, 0u64)
+    while at < n {
+        let next = at
+        while next < n && bytes[next] == 32u8 { next += 1 }
+        while next < n && bytes[next] != 32u8 {
+            next += 1
+            // Like a browser, a line can end after a hyphen inside a word.
+            if bytes[next - 1] == 45u8 && next > at + 1 && next < n && bytes[next - 2] != 32u8 && bytes[next] != 32u8 { break }
+        }
+        if end > start && t.span(bytes, start, next, face, pt) > width {
+            out.push((start, end))
+            start = at
+            while start < n && bytes[start] == 32u8 { start += 1 }
+        }
+        end = next
+        at = next
+    }
+    if end > start { out.push((start, end)) }
+    out
+}
+
+priv fn ink(font: ui.Font, w: f32, lines: f32) -> ui.engine.GlyphMetrics {
+    let pt = font.effective_pt()
+    ui.engine.GlyphMetrics { w, h: pt * 1.25 * lines, base: pt * 0.95, cap: pt * 0.73 }
+}
+
+impl ui.engine.TextSystem for WebText {
+    fn line(t: WebText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics {
+        let from = std.num.min(at.to_u64(), bytes.len())
+        let to = std.num.min(from + len.to_u64(), bytes.len())
+        ink(font, t.span(bytes, from, to, font.face, font.effective_pt()), 1.0)
+    }
+    fn wrap(t: WebText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics {
+        let from = std.num.min(at.to_u64(), bytes.len())
+        let to = std.num.min(from + len.to_u64(), bytes.len())
+        let full = t.span(bytes, from, to, font.face, font.effective_pt())
+        if !(width > 0.0) || full <= width { return ink(font, full, 1.0) }
+        ink(font, width, std.f32.ceil(full / width))
+    }
+    fn empty(t: WebText, font: ui.Font) -> ui.engine.GlyphMetrics { ink(font, 0.0, 1.0) }
+}
