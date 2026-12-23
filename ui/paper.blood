@@ -28,9 +28,17 @@ pub struct Region<Msg> { pub at: Spot, blocks: Vec<Block>, words: Vec<Words>, pr
 /// A field that is showing, with the text it opens with.
 pub struct Shown { pub key: str, pub label: str, pub full: str, pub at: Spot }
 
-pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: ui.web.WebText = ui.web.WebText {}, pub fields: Vec<Shown> = [],
+pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: ui.TextSizes = ui.TextSizes {}, pub fields: Vec<Shown> = [],
     /// Where everything that can be pressed is.
     pub buttons: Vec<Spot> = [],
+    /// The field being typed in, and where the pointer is.
+    pub draft: Option<Draft> = .None,
+    pub pointer_x: f32 = -1.0,
+    pub pointer_y: f32 = -1.0,
+    /// Why what is typed can't be used, and the field it is about.
+    pub problem: Option<Note> = .None,
+    /// Something changes under the pointer, so the window is drawn again as it moves.
+    pub follows_pointer: bool = false,
     /// Something covers what is drawn next, so it can't be pressed or typed in.
     pub is_still: bool = false }
 

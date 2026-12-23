@@ -123,7 +123,7 @@ pub struct Surface<Msg> {
     surfaces: Vec<SurfaceWire>
     last_was_pointer: bool = false
     /// The browser's text sizes.
-    text: WebText = WebText {}
+    text: ui.TextSizes = ui.TextSizes {}
     priv sel_override: bool = false
     priv sel_focus: ui.Id = ui.Id.none()
     priv sel_has_owner: bool = false

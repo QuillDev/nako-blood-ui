@@ -1,0 +1,70 @@
+/// Fields: a number with its unit, words, and a pill that opens a list.
+namespace nako.ui
+
+pub const HOVER: u32 = 0xe4e4e7u32
+priv const CHEVRON: str = "m6 9 6 6 6-6"
+
+/// What is being typed, until Enter or leaving the field applies it. `was` is what it opened with.
+pub struct Draft { pub key: str, pub label: str, pub text: str, pub was: str, pub problem: str }
+/// Words about something on the page.
+pub struct Note { pub at: Spot, pub text: str }
+
+pub fn Paper.is_pointed<Msg>(p: Paper<Msg>, at: Spot) -> bool { !p.is_still && at.has(p.pointer_x, p.pointer_y) }
+
+/// Text cut off with an ellipsis where it doesn't fit.
+pub fn Paper.short<Msg>(p: Paper<Msg>, text: str, size: f32, face: u8, w: f32) -> str {
+    if p.text.width(text, face, size) <= w { return text.clone() }
+    let end = text.len()
+    while end > 0 {
+        end = text.floor_char_boundary(end - 1)
+        let own = "${text[0..end].trim()}…"
+        if p.text.width(own, face, size) <= w { return own }
+    }
+    ""
+}
+
+/// `text` shows at rest and `full` is what it opens with. `empty` shows when there is no value. The unit stays put while it is typed in.
+pub struct NumberField { pub key: str, pub label: str, pub text: str, pub full: str, pub unit: str = "", pub empty: str = "", pub size: f32 = 14.0, pub is_bold: bool = false }
+
+pub fn Paper.number_field<Msg>(mut p: Paper<Msg>, at: Spot, own: NumberField) {
+    let (is_open, typed, problem) = if p.draft is .Some(draft) { if draft.key == own.key { (true, draft.text.clone(), draft.problem.clone()) } else { (false, "", "") } } else { (false, "", "") }
+    let look = Type { size: own.size, face: if own.is_bold { SEMIBOLD } else { REGULAR }, ink: INK, align: .Right }
+    let pale = Type { ink: GREY, ..look }
+    if is_open { p.frame(at, WHITE, if problem.len() > 0 { RED } else { PALE }, at.h / 2.0) } else { p.block(at, if p.is_pointed(at) { HOVER } else { FILL }, at.h / 2.0) }
+    // A sign sits before the number, a word a little after it.
+    let w = p.width(own.unit, look) + (if own.unit.len() > 1 { 4.0 } else { 0.0 })
+    let room = spot(at.x + 13.0, at.y, at.w - 26.0 - w, at.h)
+    if own.unit == "$" {
+        room.x += w
+        p.write(spot(at.x + 13.0, at.y, w + 2.0, at.h), own.unit, Type { align: .Left, ..pale })
+    } else { p.write(spot(room.x + room.w, at.y, w, at.h), own.unit, pale) }
+    if !is_open { if own.text.len() > 0 { p.write(room, own.text, look) } else { p.write(room, own.empty, pale) } }
+    p.follows_pointer = true
+    if p.is_still || !p.holds(room) { return }
+    p.entry(room, own.key, own.label, if is_open { typed } else { own.full }, own.full, look)
+    if problem.len() > 0 { p.problem = .Some(Note { at, text: problem }) }
+}
+
+/// `hint` shows while it is empty. One without a frame sits inside something that has its own.
+pub struct TextField { pub key: str, pub label: str, pub text: str, pub hint: str, pub size: f32 = 14.0, pub has_frame: bool = true }
+
+pub fn Paper.text_field<Msg>(mut p: Paper<Msg>, at: Spot, own: TextField) {
+    let is_open = if p.draft is .Some(draft) { draft.key == own.key } else { false }
+    if own.has_frame { if is_open { p.frame(at, WHITE, PALE, at.h / 2.0) } else { p.block(at, FILL, at.h / 2.0) } }
+    let room = if own.has_frame { spot(at.x + 17.0, at.y, at.w - 34.0, at.h) } else { at }
+    let look = Type { size: own.size, face: REGULAR, ink: INK }
+    if own.text.len() == 0 { let hint = p.short(own.hint, own.size, REGULAR, room.w); p.write(room, hint, Type { ink: GREY, ..look }) } else if !is_open { p.write(room, own.text, look) }
+    if !p.is_still { p.entry(room, own.key, own.label, own.text, own.text, look) }
+}
+
+/// A pill that shows what is picked and opens a list.
+pub struct Dropdown { pub label: str, pub text: str, pub is_open: bool = false, pub size: f32 = 14.0, pub is_bold: bool = false, pub fill: u32 = 0xf1f1f4u32 }
+
+pub fn Paper.dropdown<Msg>(mut p: Paper<Msg>, at: Spot, own: Dropdown, move msg: Msg) {
+    if own.is_open { p.frame(at, own.fill, PALE, at.h / 2.0) } else { p.block(at, own.fill, at.h / 2.0) }
+    let face = if own.is_bold { SEMIBOLD } else { REGULAR }
+    let text = p.short(own.text, own.size, face, at.w - 50.0)
+    p.write(spot(at.x + 13.0, at.y, at.w - 40.0, at.h), text, Type { size: own.size, face, ink: INK })
+    p.icon(spot(at.x + at.w - 29.0, at.y + (at.h - 16.0) / 2.0, 16.0, 16.0), CHEVRON, INK)
+    p.press(at, "${own.label}: ${own.text}", at.h / 2.0, false, .Some(INK), move msg)
+}

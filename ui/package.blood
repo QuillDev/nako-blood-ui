@@ -1,6 +1,6 @@
-/// Components for Blood apps that run in the browser and draw on a canvas.
+/// Components for Blood apps, on any target. What a target supplies lives in its own package, never here.
 Package {
     name: "nako.ui"
     caps: []
-    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.web", allow_ffi: true }]
+    deps: [Dep { name: "ui", allow_ffi: true }]
 }

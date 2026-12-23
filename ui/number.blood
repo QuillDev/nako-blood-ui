@@ -1,0 +1,122 @@
+/// Numbers as people read and type them.
+namespace nako.ui
+
+/// Keeps 15 digits, so 2436.90499999999997 counts as 2436.905.
+pub fn fifteen_digits(value: f64) -> f64 {
+    if value == 0.0 || !std.f64.is_finite(value) { return value }
+    let size = std.f64.abs(value)
+    let places: i64 = 14
+    let top = 10.0
+    while size >= top && places > -8 {
+        top *= 10.0
+        places -= 1
+    }
+    let low = 1.0
+    while size < low && places < 22 {
+        low /= 10.0
+        places += 1
+    }
+    let rounded = if places >= 0 {
+        let scale = ten_to(places.to_u64())
+        std.f64.round(size * scale) / scale
+    } else {
+        let scale = ten_to((0 - places).to_u64())
+        std.f64.round(size / scale) * scale
+    }
+    if value < 0.0 { 0.0 - rounded } else { rounded }
+}
+
+pub fn ten_to(places: u64) -> f64 {
+    let scale = 1.0
+    for _ in 0..places { scale *= 10.0 }
+    scale
+}
+
+/// Digits with commas, and as many decimals as asked for.
+pub fn digits(value: f64, places: u64, commas: bool) -> str {
+    let scale = ten_to(places)
+    let whole = std.f64.round(fifteen_digits(std.f64.abs(value) * scale)).to_u64()
+    let unit = scale.to_u64()
+    let left = "${whole / unit}"
+    let out = ""
+    let count = left.len()
+    for i in 0..count {
+        if commas && i > 0 && (count - i) % 3 == 0 { out.push(",") }
+        out.push(left[i..i + 1])
+    }
+    if places > 0 {
+        let right = "${whole % unit}"
+        out.push(".")
+        for _ in right.len()..places { out.push("0") }
+        out.push(right)
+    }
+    out
+}
+
+/// Every decimal it has, up to `places`, for a field being edited.
+pub fn full_digits(value: f64, places: u64, commas: bool) -> str {
+    let text = digits(value, places, commas)
+    let end = text.len()
+    while end > 0 && text.byte(end - 1) == 48u8 { end -= 1 }
+    if end > 0 && text.byte(end - 1) == 46u8 { end -= 1 }
+    let sign = if value < 0.0 { "-" } else { "" }
+    "${sign}${text[0..end]}"
+}
+
+pub fn signed(value: f64, places: u64, commas: bool) -> str { if value < 0.0 { "-${digits(value, places, commas)}" } else { digits(value, places, commas) } }
+
+/// What someone typed or pasted: "$1,200", "35%", "(4)".
+pub enum Typed { Bad, Blank, Number { value: f64 } }
+
+pub fn parse_typed(text: str, is_percent: bool) -> Typed {
+    let trimmed = text.trim()
+    if trimmed.len() == 0 { return .Blank }
+    let plain = ""
+    let has_digit = false
+    for i in 0..trimmed.len() {
+        let b = trimmed.byte(i)
+        if b == 36u8 || b == 44u8 || b == 37u8 || b == 32u8 || b == 9u8 { continue }
+        if b >= 128u8 { return .Bad }
+        if b >= 48u8 && b <= 57u8 { has_digit = true }
+        plain.push(trimmed[i..i + 1])
+    }
+    // Accounting formats put a negative in parentheses.
+    if plain.starts_with("(") && plain.ends_with(")") { plain = "-${plain[1..plain.len() - 1]}" }
+    if !has_digit { return .Bad }
+    try {
+        let value = std.num.parse_f64(plain)?
+        if !std.f64.is_finite(value) { return .Bad }
+        Typed.Number { value: if is_percent || trimmed.ends_with("%") { fifteen_digits(value / 100.0) } else { value } }
+    } catch { std.Malformed { .. } => .Bad }
+}
+
+/// What a number field takes.
+@derive(Copy)
+pub struct Limits { pub min: Option<f64> = .None, pub max: Option<f64> = .None, pub is_percent: bool = false, pub is_whole: bool = false }
+
+priv fn limit_text(limit: f64, l: Limits) -> str { if l.is_percent { "${digits(limit * 100.0, 1, false)}%" } else { full_digits(limit, 6, false) } }
+
+/// Why a typed value can't be used, or nothing when it can.
+pub fn problem_with(typed: Typed, l: Limits) -> str {
+    match typed {
+        .Bad => "Enter a number"
+        .Blank => ""
+        .Number { value } => {
+            if l.min is .Some(min) { if value < min { return "Must be ${limit_text(min, l)} or more" } }
+            if l.max is .Some(max) { if value > max { return "Must be ${limit_text(max, l)} or less" } }
+            if l.is_whole && std.f64.floor(value) != value { "Enter a whole number" } else { "" }
+        }
+    }
+}
+
+/// Commas between thousands, as a number is typed.
+pub fn with_commas(text: str) -> str {
+    let plain = text.replace(",", "").replace("$", "").replace(" ", "")
+    let dot = plain.find(".") ?? plain.len()
+    let out = ""
+    for i in 0..plain.len() {
+        if i > 0 && i < dot && (dot - i) % 3 == 0 && plain.byte(i - 1) != 45u8 && plain.byte(i - 1) < 128u8 { out.push(",") }
+        if plain.byte(i) < 128u8 { out.push(plain[i..i + 1]) }
+    }
+    out
+}

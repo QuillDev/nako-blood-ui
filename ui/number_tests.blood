@@ -1,0 +1,17 @@
+/// Reading and writing numbers.
+namespace nako.ui
+
+priv fn amount(text: str, is_percent: bool) -> f64 { if parse_typed(text, is_percent) is .Number(value) { value } else { -1.0 } }
+
+test "a typed amount keeps its value through signs, commas and parentheses" {
+    assert amount("$1,200.50", false) == 1200.5
+    assert amount("(4)", false) == -4.0
+    assert parse_typed("  ", false) is .Blank
+    assert parse_typed("abc", false) is .Bad
+}
+test "a percent field reads 35 as 0.35" { assert amount("35", true) == 0.35 }
+test "a value past its limit says what the limit is" {
+    assert problem_with(parse_typed("120", true), Limits { max: .Some(1.0), is_percent: true }) == "Must be 100.0% or less"
+    assert problem_with(parse_typed("1.5", false), Limits { is_whole: true }) == "Enter a whole number"
+}
+test "thousands get commas while they are typed" { assert with_commas("-1234567.89") == "-1,234,567.89" }
