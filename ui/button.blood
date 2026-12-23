@@ -10,11 +10,14 @@ pub struct Button { pub label: str, pub kind: ButtonKind = .Quiet, pub size: f32
 /// How wide a button is with `pad` on each side of its words.
 pub fn Paper.button_width<Msg>(p: Paper<Msg>, own: Button, pad: f32) -> f32 { p.text.width(own.label, own.face, own.size) + pad * 2.0 }
 
-pub fn Paper.button<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, move msg: Msg) {
+pub fn Paper.button<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, move msg: Msg) { p.button_named(at, own, own.label, move msg) }
+
+/// A button whose words don't say enough on their own. A screen reader says `name`.
+pub fn Paper.button_named<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, name: str, move msg: Msg) {
     let is_main = own.kind is .Main
     p.block(at, if is_main { INK } else { FILL }, at.h / 2.0)
     p.write(at, own.label, Type { size: own.size, face: own.face, ink: if is_main { WHITE } else { INK }, align: .Center })
-    p.press(at, own.label, at.h / 2.0, false, if is_main { Option<u32>.None } else { .Some(INK) }, move msg)
+    p.press(at, if name.len() > 0 { name } else { own.label }, at.h / 2.0, false, if is_main { Option<u32>.None } else { .Some(INK) }, move msg)
 }
 
 /// A round button with a 24-point icon path, drawn `size` wide. A screen reader says `label`.

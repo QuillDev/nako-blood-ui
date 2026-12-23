@@ -1,0 +1,334 @@
+/// A table that scrolls both ways under a pinned header and pinned first columns.
+namespace nako.ui
+
+/// How far something is scrolled.
+@derive(Copy)
+pub struct Offset { pub x: f32 = 0.0, pub y: f32 = 0.0 }
+
+/// A picture before a cell's text: addresses to try in order split by "|", then letters. `note` explains it under the pointer.
+pub struct Picture { pub sources: str, pub letters: str = "", pub size: f32 = 24.0, pub note: str = "" }
+/// `name` is what a screen reader says, when it isn't the words shown.
+pub struct CellButton<Msg> { pub text: str, pub name: str = "", pub msg: Msg }
+
+/// What a cell shows. `exact` is the number behind it, and `value` the text to copy when it has none.
+pub struct Cell<Msg> {
+    pub text: str = ""
+    pub value: str = ""
+    pub exact: Option<f64> = .None
+    /// The key of its field, that field's label, and the text it opens with. Empty for a cell that can't change.
+    pub edit: str = ""
+    pub label: str = ""
+    pub full: str = ""
+    pub face: u8 = 0u8
+    pub ink: u32 = 0u32
+    pub is_left: bool = false
+    pub indent: f32 = 0.0
+    /// More room at the right.
+    pub tail: f32 = 0.0
+    pub pictures: Vec<Picture> = []
+    /// Words under the text.
+    pub note: str = ""
+    /// A dot after the text, with what it means. Empty for none.
+    pub dot: str = ""
+    /// What pressing the cell does.
+    pub press: Option<Msg> = .None
+    /// A button before the text, and one at the cell's right.
+    pub lead: Option<CellButton<Msg>> = .None
+    pub button: Option<CellButton<Msg>> = .None
+}
+
+pub struct Grid<Msg> {
+    pub key: str
+    /// Where it shows, and the scrolling area it moves with.
+    pub view: Spot
+    pub area: str
+    /// The area that scrolls it sideways, when it isn't the same one.
+    pub across: str = ""
+    pub stamp: str = ""
+    pub sticks: bool = true
+    /// Larger fields and buttons, for a finger.
+    pub is_compact: bool = false
+    /// Room on each side of a field in a cell.
+    pub field_left: f32 = 4.0
+    pub field_right: f32 = 4.0
+    /// Headings break into lines of about the same length.
+    pub balances: bool = false
+    pub size: f32 = 13.0
+    /// The line over each row: 0 for none, 1 light, 2 dark.
+    pub rules: Vec<u8> = []
+    /// Room at a cell's right. `total` is a column with a line after it, or 0 for none.
+    pub pad: f32 = 12.0
+    pub total: u64 = 0
+    /// Where its top left corner is before scrolling.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    /// The left edge of every column and the top of every row, each with one more for the end.
+    pub lefts: Vec<f32> = [0.0f32]
+    pub tops: Vec<f32> = [0.0f32]
+    pub cells: Vec<Vec<Cell<Msg>>> = []
+    pub pinned: u64 = 1
+    pub heads: u64 = 0
+    /// The app's own name for each row.
+    pub lines: Vec<str> = []
+}
+
+pub fn Grid.rows<Msg: std.Clone>(g: Grid<Msg>) -> u64 { g.cells.len() }
+pub fn Grid.columns<Msg: std.Clone>(g: Grid<Msg>) -> u64 { g.lefts.len() - 1 }
+pub fn Grid.width<Msg: std.Clone>(g: Grid<Msg>) -> f32 { g.lefts[g.lefts.len() - 1] }
+pub fn Grid.height<Msg: std.Clone>(g: Grid<Msg>) -> f32 { g.tops[g.tops.len() - 1] }
+pub fn Grid.add_column<Msg: std.Clone>(mut g: Grid<Msg>, w: f32) { let end = g.width(); g.lefts.push(end + w) }
+pub fn Grid.add_row<Msg: std.Clone>(mut g: Grid<Msg>, h: f32, line: str, move cells: Vec<Cell<Msg>>) {
+    let end = g.height()
+    g.tops.push(end + h)
+    g.lines.push(line.clone())
+    g.cells.push(move cells)
+}
+
+/// Where a cell shows now. Pinned columns and the header don't move past the edge they stick to.
+pub fn Grid.spot<Msg: std.Clone>(g: Grid<Msg>, at: Offset, row: u64, column: u64) -> Spot {
+    let x = g.x + g.lefts[column] - at.x
+    if column < g.pinned { x = std.f32.max(x, g.view.x + g.lefts[column]) }
+    let y = g.y + g.tops[row] - at.y
+    if row < g.heads && g.sticks { y = std.f32.max(y, g.view.y + g.tops[row]) }
+    Spot { x, y, w: g.lefts[column + 1] - g.lefts[column], h: g.tops[row + 1] - g.tops[row] }
+}
+
+/// The cell under a point.
+pub fn Grid.slot_at<Msg: std.Clone>(g: Grid<Msg>, at: Offset, x: f32, y: f32) -> Option<Slot> {
+    if !g.view.has(x, y) { return .None }
+    let (row, column) = (g.rows(), g.columns())
+    for r in 0..g.rows() {
+        let own = g.spot(at, r, 0)
+        if y >= own.y && y < own.y + own.h { row = r; break }
+    }
+    if row == g.rows() { return .None }
+    for c in 0..g.columns() {
+        let own = g.spot(at, row, c)
+        if x >= own.x && x < own.x + own.w { column = c; break }
+    }
+    if column == g.columns() { return .None }
+    .Some(Slot { row, column })
+}
+
+pub fn Grid.cell<Msg: std.Clone>(g: Grid<Msg>, slot: Slot) -> Cell<Msg> {
+    if slot.row < g.rows() { if slot.column < g.cells[slot.row].len() { return g.cells[slot.row][slot.column].clone() } }
+    Cell<Msg> {}
+}
+
+pub fn Grid.is_filled<Msg: std.Clone>(g: Grid<Msg>, row: i64, column: i64) -> bool { exact_text(g.cell(Slot { row: row.to_u64(), column: column.to_u64() })).len() > 0 }
+
+/// A cell's exact value, written so that typing it gives the same number.
+pub fn exact_text<Msg>(c: Cell<Msg>) -> str {
+    if c.exact is .Some(number) {
+        let is_percent = c.text.contains("%")
+        let plain = std.json.encode<f64>(fifteen_digits(if is_percent { number * 100.0 } else { number }))
+        return if is_percent { "${plain}%" } else { plain }
+    }
+    if c.value.len() > 0 { c.value.clone() } else { c.text.clone() }
+}
+
+/// The selected cells, tabs between columns and lines between rows.
+pub fn Grid.copied<Msg: std.Clone>(g: Grid<Msg>, b: Cells) -> str {
+    let rows: Vec<str> = []
+    for row in b.top..=b.bottom {
+        let own: Vec<str> = []
+        for column in b.left..=b.right {
+            let text = exact_text(g.cell(Slot { row, column }))
+            let is_quoted = text.contains("\t") || text.contains("\n") || text.contains("\"")
+            own.push(if is_quoted { "\"${text.replace("\"", "\"\"")}\"" } else { text })
+        }
+        rows.push(std.text.join(own, "\t"))
+    }
+    std.text.join(rows, "\n")
+}
+
+struct Look { prefix: str, suffix: str, places: u64 }
+
+/// How a number is written: what goes around it, and its decimals. None for text.
+priv fn look_of(text: str) -> Option<Look> {
+    let (from, to) = (text.len(), 0u64)
+    for i in 0..text.len() { let b = text.byte(i); if b >= 48u8 && b <= 57u8 { if from == text.len() { from = i }; to = i + 1 } }
+    if from == text.len() { return .None }
+    let number = text[from..to].clone()
+    let places = number.len() - std.num.min(number.len(), (number.find(".") ?? number.len()) + 1)
+    let before = text[0..from].clone().replace("(", "").replace("-", "")
+    let after = text[to..text.len()].clone().replace(")", "")
+    .Some(Look { prefix: before, suffix: after, places })
+}
+
+/// The sum, average and count of the selected numbers. Empty for fewer than two.
+pub fn Grid.totals<Msg: std.Clone>(g: Grid<Msg>, b: Cells) -> Vec<str> {
+    let (sum, count, places) = (0.0f64, 0u64, 0u64)
+    let (has_brackets, is_shared) = (false, true)
+    let first: Option<Look> = .None
+    for row in b.top..=b.bottom {
+        for column in b.left..=b.right {
+            let own = g.cell(Slot { row, column })
+            let .Some(number) = own.exact else { continue }
+            sum += number
+            count += 1
+            if own.text.starts_with("(") { has_brackets = true }
+            if look_of(own.text) is .Some(look) {
+                places = std.num.max(places, std.num.min(look.places, 4))
+                if first is .Some(one) { if one.prefix != look.prefix || one.suffix != look.suffix { is_shared = false } } else { first = .Some(look) }
+            }
+        }
+    }
+    if count < 2 { return [] }
+    let (prefix, suffix) = if first is .Some(one) { if is_shared { (one.prefix.clone(), one.suffix.clone()) } else { ("", "") } } else { ("", "") }
+    let scale = if suffix == "%" { 100.0 } else { 1.0 }
+    let out: Vec<str> = []
+    for i in 0..2u64 {
+        let value = fifteen_digits((if i == 0 { sum } else { sum / count.to_f64() }) * scale)
+        let own = if i == 0 || suffix == "%" { places } else { std.num.max(places, 2) }
+        let amount = digits(value, own, true)
+        let is_zero = true
+        for at in 0..amount.len() { if amount.byte(at) >= 49u8 && amount.byte(at) <= 57u8 { is_zero = false } }
+        let shown = "${prefix}${amount}${suffix}"
+        let written = if value >= 0.0 || is_zero { shown } else if has_brackets { "(${shown})" } else { "-${shown}" }
+        out.push(if i == 0 { "Sum ${written}" } else { "Average ${written}" })
+    }
+    out.push("Count ${digits(count.to_f64(), 0, true)}")
+    out
+}
+
+/// Gives columns their share of a wider table, in proportion to what they need.
+pub fn Grid.stretch<Msg: std.Clone>(mut g: Grid<Msg>, w: f32, from: u64) {
+    let spare = w - g.width()
+    if spare <= 0.0 { return }
+    let all = g.width() - g.lefts[from]
+    let widths = [g.lefts[c + 1] - g.lefts[c] for c in 0..g.columns()]
+    let x = g.lefts[from]
+    for c in from..g.columns() { x += widths[c] * (1.0 + spare / all); g.lefts[c + 1] = x }
+}
+
+/// Shares a table's width the way a browser does: each column between its narrowest and its widest.
+pub fn Grid.fit<Msg: std.Clone>(mut g: Grid<Msg>, w: f32, low: [f32], high: [f32]) {
+    let (least, most) = (0.0f32, 0.0f32)
+    for one in low { least += one }
+    for one in high { most += one }
+    let room = w - g.width()
+    for i in 0..low.len() {
+        g.add_column(if room >= most { high[i] * room / most } else if room <= least { low[i] } else { low[i] + (high[i] - low[i]) * (room - least) / (most - least) })
+    }
+}
+
+/// Draws a table: what scrolls, then the pinned columns, then the header, then where they meet.
+pub fn Paper.grid<Msg: std.Clone>(mut p: Paper<Msg>, g: Grid<Msg>, at: Offset, selection: Option<Selection>) {
+    let (view, pinned, heads, rows, columns) = (g.view, g.pinned, g.heads, g.rows(), g.columns())
+    let pin_w = g.lefts[pinned]
+    let head_y = if rows > 0 { g.spot(at, 0, 0).y } else { view.y }
+    let head_h = g.tops[heads]
+    let selected: Option<Cells> = if selection is .Some(own) { if own.grid == g.key { .Some(own.block()) } else { .None } } else { .None }
+    let active = if selection is .Some(own) { own.active } else { Slot { row: 0, column: 0 } }
+    for part in 0..4u64 {
+        let (is_pinned, is_head) = (part == 1 || part == 3, part >= 2)
+        let left = if is_pinned { view.x } else { view.x + pin_w }
+        let w = if is_pinned { std.f32.min(pin_w, view.w) } else { view.w - pin_w }
+        let top = if is_head { std.f32.max(view.y, head_y) } else { std.f32.max(view.y, head_y + head_h) }
+        let bottom = if is_head { std.f32.min(view.y + view.h, head_y + head_h) } else { view.y + view.h }
+        if w <= 0.0 || bottom <= top { continue }
+        let pane = spot(left, top, w, bottom - top)
+        p.open(pane)
+        let whole = g.width() - at.x
+        for row in (if is_head { 0 } else { heads })..(if is_head { heads } else { rows }) {
+            let line = g.spot(at, row, 0)
+            if line.y >= pane.y + pane.h || line.y + line.h <= pane.y { continue }
+            if is_pinned || is_head { p.block(spot(pane.x, line.y, pane.w, line.h), WHITE, 0.0) }
+            for column in (if is_pinned { 0 } else { pinned })..(if is_pinned { pinned } else { columns }) {
+                let own = g.spot(at, row, column)
+                if own.x >= pane.x + pane.w || own.x + own.w <= pane.x { continue }
+                let c = g.cell(Slot { row, column })
+                p.cell(g, own, c, row, column)
+                if selected is .Some(b) {
+                    let is_active = active.row == row && active.column == column
+                    if is_active { p.outline(own, INK, 2.0) } else if row >= b.top && row <= b.bottom && column >= b.left && column <= b.right { p.shade(own, 0x808080u32, 0.2) }
+                }
+            }
+            let rule = g.rules[row]
+            let end = if is_pinned { pane.w } else { std.f32.min(pane.w, view.x + whole - pane.x) }
+            if rule > 0u8 { p.block(spot(pane.x, line.y, end, 1.0), if rule == 1u8 { LINE } else { INK }, 0.0) }
+            if is_head && row + 1 == heads && g.total > 0 { p.block(spot(pane.x, line.y + line.h - 1.0, end, 1.0), INK, 0.0) }
+        }
+    }
+}
+
+priv fn Paper.cell<Msg: std.Clone>(mut p: Paper<Msg>, g: Grid<Msg>, at: Spot, c: Cell<Msg>, row: u64, column: u64) {
+    let size = g.size
+    let pad = g.pad
+    let is_total = g.total > 0 && column == g.total
+    if is_total { p.block(spot(at.x + at.w - 1.0, at.y, 1.0, at.h), LINE, 0.0) }
+    if c.edit.len() > 0 {
+        let h: f32 = if g.is_compact { 36.0 } else { 30.0 }
+        p.number_field(spot(at.x + g.field_left, at.y + (at.h - h) / 2.0, at.w - g.field_left - g.field_right, h), NumberField { key: c.edit.clone(), label: c.label.clone(), text: c.text.replace("%", ""), full: c.full.clone(), unit: if c.text.ends_with("%") { "%" } else { "" }, size: if g.is_compact { 16.0 } else { size } })
+        return
+    }
+    let own = Type { size, face: c.face, ink: c.ink, align: if c.is_left { .Left } else { .Right } }
+    let x = at.x + c.indent
+    if c.lead is .Some(own_button) {
+        let (w, h) = lead_size(g.is_compact)
+        p.button_named(spot(x, at.y + (at.h - h) / 2.0, w, h), Button { label: own_button.text.clone(), size: 12.0 }, own_button.name, own_button.msg.clone())
+        x += w + 8.0
+    }
+    for one in c.pictures {
+        let own_spot = spot(x, at.y + (at.h - one.size) / 2.0, one.size, one.size)
+        p.picture(own_spot, one.sources, one.letters)
+        p.explain(own_spot, one.note)
+        x += one.size + 8.0
+    }
+    let room = at.x + at.w - x - (if c.is_left { 0.0 } else if is_total { 24.0 } else { pad }) - (if c.dot.len() > 0 { 14.0 } else { 0.0 }) - c.tail
+    if c.button is .Some(own_button) {
+        let w = p.text.width(own_button.text, MEDIUM, 12.0) + 18.0
+        let button = spot(at.x + at.w - w - 12.0, at.y + (at.h - 24.0) / 2.0, w, 24.0)
+        p.frame(button, WHITE, LINE, 12.0)
+        p.write(button, own_button.text, Type { size: 12.0, face: MEDIUM, ink: INK, align: .Center })
+        p.press(button, own_button.text, 12.0, false, .Some(INK), own_button.msg.clone())
+    }
+    let is_section = c.is_left && g.total > 0 && at.h == 48.0
+    // Names and headings go over as many lines as they need.
+    let leading: f32 = if g.total > 0 { 17.0 } else if c.note.len() > 0 { 18.0 } else { 16.0 }
+    if (c.is_left || row < g.heads) && p.text.width(c.text, c.face, size) > room + 0.5 {
+        let lines = p.text.lines(c.text, c.face, size, room)
+        if row < g.heads && g.balances {
+            let narrow = room
+            while narrow > 8.0 { narrow -= 2.0; let next = p.text.lines(c.text, c.face, size, narrow); if next.len() > lines.len() || p.longest(c.text, size, c.face) > narrow { break }; lines = move next }
+        }
+        let all = lines.len().to_f32() * leading
+        let y = if row < g.heads { at.y + at.h - all - 4.0 } else if is_section { at.y + at.h - all - 6.0 } else { at.y + (at.h - all) / 2.0 }
+        for n in 0..lines.len() {
+            let (from, to) = lines[n]
+            p.write(spot(x, y + n.to_f32() * leading, room, leading), c.text[from..to].clone(), own)
+        }
+    } else {
+        let y = if is_section { at.y + 13.0 } else if row < g.heads && g.total == 0 { at.y + at.h - 22.0 } else { at.y }
+        let h = if is_section { 38.0 } else if row < g.heads && g.total == 0 { 18.0 } else { at.h - (if c.note.len() > 0 { 16.0 } else { 0.0 }) }
+        p.write(spot(x, y, room, h), c.text, own)
+        if c.note.len() > 0 { p.write(spot(x, at.y + at.h / 2.0 + 1.0, room + 40.0, 16.0), c.note, Type { size: 12.0, face: MEDIUM, ink: INK }) }
+    }
+    if c.dot.len() > 0 { p.explain(spot(x + std.f32.min(room, p.text.width(c.text, c.face, size)) + 4.0, at.y + at.h / 2.0 - 7.0, 14.0, 14.0), c.dot); p.block(spot(x + std.f32.min(room, p.text.width(c.text, c.face, size)) + 8.0, at.y + at.h / 2.0 - 3.0, 6.0, 6.0), INK, 3.0) }
+    if c.press is .Some(msg) { p.press(at, c.value, 0.0, false, .None, msg.clone()) }
+}
+
+priv fn lead_size(is_compact: bool) -> (f32, f32) { if is_compact { (49.0, 32.0) } else { (42.0, 24.0) } }
+
+/// The widest word of a text.
+pub fn Paper.longest<Msg>(p: Paper<Msg>, text: str, size: f32, face: u8) -> f32 {
+    let most = 0.0f32
+    for word in text.split(" ") { most = std.f32.max(most, p.text.width(word, face, size)) }
+    most
+}
+
+/// The widest a column needs, over every row from `from` on.
+pub fn Paper.column_need<Msg>(p: Paper<Msg>, rows: [Vec<Cell<Msg>>], column: u64, size: f32, from: u64, is_compact: bool) -> f32 {
+    let most = 0.0f32
+    for r in from..rows.len() {
+        if column >= rows[r].len() { continue }
+        let c = rows[r][column]
+        let w = p.text.width(c.text, c.face, size) + c.indent
+        for one in c.pictures { w += one.size + 8.0 }
+        if c.lead is .Some(_) { w += lead_size(is_compact).0 + 8.0 }
+        if c.dot.len() > 0 { w += 14.0 }
+        most = std.f32.max(most, w)
+    }
+    most
+}

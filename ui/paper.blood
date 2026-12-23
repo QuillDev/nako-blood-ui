@@ -37,6 +37,9 @@ pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: ui.TextSiz
     pub pointer_y: f32 = -1.0,
     /// Why what is typed can't be used, and the field it is about.
     pub problem: Option<Note> = .None,
+    /// What the pointer explains when it rests somewhere. A finger never rests.
+    pub hints: Vec<Note> = [],
+    pub is_touch: bool = false,
     /// Something changes under the pointer, so the window is drawn again as it moves.
     pub follows_pointer: bool = false,
     /// Something covers what is drawn next, so it can't be pressed or typed in.
@@ -164,4 +167,11 @@ pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (st
             }
         }
     }
+}
+
+/// Says what is at a spot once the pointer rests there. Only the part its region shows counts.
+pub fn Paper.explain<Msg>(mut p: Paper<Msg>, at: Spot, text: str) {
+    if p.is_still || p.is_touch || text.len() == 0 { return }
+    let own = at.cut(p.regions[p.now()].at)
+    if own.w > 0.0 && own.h > 0.0 { p.hints.push(Note { at: own, text: text.clone() }) }
 }
