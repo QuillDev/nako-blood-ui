@@ -1,0 +1,39 @@
+/// The gallery in a browser. The pages are the same ones the native window shows.
+namespace gallery.web
+
+pub struct App { pub g: gallery.Gallery = gallery.Gallery { has_host_marks: true }, pub text: ui.TextSizes = ui.TextSizes {}, pub is_dirty: bool = true, pub asks: Vec<nako.web.Ask> = [] }
+
+impl ui.App<gallery.Msg> for App {
+    fn draw(s: App, mut v: ui.View<gallery.Msg>) { s.g.paper.show(mut v, { (key: str, text: str) -> gallery.Msg => gallery.Msg.Typed { key: key.clone(), text: text.clone() } }) }
+    fn on(mut s: App, msg: gallery.Msg, mut _cmds: ui.Cmds<gallery.Msg>) {
+        let before = s.g.over.clone()
+        s.g.on(msg.clone())
+        s.is_dirty = true
+        if s.g.over == "list" && before != "list" { s.asks.push(nako.web.Ask { kind: "focus", at: "Search list" }) }
+    }
+}
+
+pub fn App.compose(mut s: App) {
+    s.is_dirty = false
+    s.g.text = s.text.clone()
+    s.g.compose()
+}
+
+/// The field with the keyboard, by its label. An empty one means none.
+pub fn App.focused(mut s: App, label: str) { if s.g.focused(label) { s.is_dirty = true } }
+
+/// Returns 0 when nothing came of an event.
+pub fn App.event(mut s: App, kind: u32, mods: u32, a: f32, b: f32, c: f32, d: f32, text: str) -> u32 {
+    let used = match kind {
+        nako.web.SIZE => { s.g.window = nako.ui.spot(0.0, 0.0, a, b); true }
+        nako.web.WHEEL => s.g.scroll.wheel(a, b, c, d)
+        nako.web.DOWN => s.g.down(a, b, (mods & 2u32) != 0u32, d > 0.0)
+        nako.web.MOVE => { s.g.move_to(a, b); true }
+        nako.web.UP => { s.g.is_dragging = false; true }
+        nako.web.LEAVE => { s.g.move_to(-1.0, -1.0); true }
+        nako.web.KEY => { let cut = text.find("\n") ?? text.len(); s.g.key(text[0..cut].clone(), (mods & 2u32) != 0u32, a > 0.0, b > 0.0) }
+        nako.web.COPY => { let own = s.g.copied(); if own.len() > 0 { s.asks.push(nako.web.Ask { kind: "copy", body: own }); true } else { false } }
+        _ => false
+    }
+    if used { s.is_dirty = true; 1u32 } else { 0u32 }
+}

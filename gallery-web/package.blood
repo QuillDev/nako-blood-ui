@@ -1,0 +1,12 @@
+/// The gallery in a browser.
+Package {
+    name: "gallery.web"
+    ffi: Ffi { symbols: ["nako_*", "open_surface", "close_surface", "step_surface", "edit_surface", "read_surface_*"] }
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.web", allow_ffi: true }
+        Dep { name: "nako.ui", allow_ffi: true }
+        Dep { name: "nako.web" }
+        Dep { name: "gallery", allow_ffi: true }
+    ]
+}

@@ -1,0 +1,5 @@
+/// What an app asks the browser to do: "fetch", "go", "replace", "back", "copy", "download", "focus", "blur" and the others `js/input.js` lists.
+namespace nako.web
+
+@derive(std.Json)
+pub struct Ask { pub kind: str, pub tag: str = "", pub method: str = "", pub at: str = "", pub body: str = "" }

@@ -5,7 +5,8 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 - `ui`: the components: buttons, segments, navs, fields, dropdown, searchable list, data grid, line charts, detail card, dialog, drawer, tooltip, scrolling, rows and columns. Each can draw itself while it loads.
 - `web`: the browser host: keys, clipboard, touch, links and downloads
 - `desktop`: what a native window supplies
-- `gallery`, `gallery-desktop`: every component with made-up data
+- `gallery`, `gallery-web`, `gallery-desktop`: every component with made-up data, in a browser and in a window
+- `example`: a small browser app that splits a bill
 - `kit`: a copy of Blood's UI kit, changed as listed in `kit/CHANGES.md`
 
 ## Targets
@@ -44,11 +45,19 @@ let row = nako.ui.Row { at: nako.ui.spot(24.0, 24.0, 400.0, 36.0) }
 paper.button(row.next(110.0), nako.ui.Button { label: "Save", kind: .Main }, Msg.Save)
 ```
 
-`gallery/gallery.blood` shows every component in use.
+`example/app.blood` is a whole app in one file, and `gallery/gallery.blood` shows every component in use.
 
 ## Work on it
 
-`scripts/check.sh` checks and tests everything. The desktop gallery needs clang, wgpu-native, HarfBuzz, FreeType, Fontconfig, Wayland, XCB, xkbcommon and D-Bus:
+`scripts/check.sh` checks and tests everything. To try the browser apps:
+
+```sh
+scripts/build-web.sh gallery-web build/web/gallery
+scripts/build-web.sh example build/web/example
+python3 -m http.server --bind 127.0.0.1 --directory build/web 8000
+```
+
+The font in `web/page` is Inter with fixed-width figures, under the SIL Open Font License beside it. The desktop gallery needs clang, wgpu-native, HarfBuzz, FreeType, Fontconfig, Wayland, XCB, xkbcommon and D-Bus:
 
 ```sh
 blood build gallery.desktop.main -o build/gallery-desktop

@@ -1,0 +1,71 @@
+/// Splits a bill: two number fields, a pick, and the result under them.
+namespace example
+
+pub enum Msg { Typed { text: str }, People { count: u64 } }
+
+pub struct App {
+    pub paper: nako.ui.Paper<Msg> = nako.ui.Paper<Msg> {}
+    pub text: ui.TextSizes = ui.TextSizes {}
+    pub window: nako.ui.Spot = nako.ui.Spot { x: 0.0, y: 0.0, w: 800.0, h: 600.0 }
+    pub is_dirty: bool = true
+    pub asks: Vec<nako.web.Ask> = []
+    pub draft: Option<nako.ui.Draft> = .None
+    pub bill: f64 = 84.0
+    pub tip: f64 = 0.18
+    pub people: u64 = 2
+}
+
+impl ui.App<Msg> for App {
+    fn draw(s: App, mut v: ui.View<Msg>) { s.paper.show(mut v, { (_key: str, text: str) -> Msg => Msg.Typed { text: text.clone() } }) }
+    fn on(mut s: App, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        s.is_dirty = true
+        match msg {
+            Msg.People { count } => { s.people = count }
+            Msg.Typed { text } => { if s.draft is .Some(own) { s.draft = .Some(nako.ui.Draft { key: own.key.clone(), label: own.label.clone(), text: text.clone(), was: own.was.clone(), problem: "" }) } }
+        }
+    }
+}
+
+pub fn App.compose(mut s: App) {
+    s.is_dirty = false
+    s.paper = nako.ui.Paper<Msg> { text: s.text.clone(), draft: s.draft.clone(), has_host_marks: true }
+    s.paper.open(s.window)
+    s.paper.block(s.window, nako.ui.WHITE, 0.0)
+    let page = nako.ui.Column { at: nako.ui.spot(24.0, 24.0, 240.0, s.window.h), gap: 12.0 }
+    s.paper.write(page.next(24.0), "Split a bill", nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD })
+    s.paper.number_field(page.next(36.0), nako.ui.NumberField { key: "bill", label: "Bill", text: nako.ui.digits(s.bill, 2, true), full: nako.ui.full_digits(s.bill, 2, true), unit: "$" })
+    s.paper.number_field(page.next(36.0), nako.ui.NumberField { key: "tip", label: "Tip", text: nako.ui.digits(s.tip * 100.0, 0, false), full: nako.ui.full_digits(s.tip * 100.0, 2, false), unit: "%" })
+    let counts: [Msg; 3] = [Msg.People { count: 2 }, Msg.People { count: 3 }, Msg.People { count: 4 }]
+    s.paper.segments(page.next(36.0), nako.ui.Segments { label: "People", words: ["2", "3", "4"], picked: s.people - 2 }, counts)
+    let each = s.bill * (1.0 + s.tip) / s.people.to_f64()
+    let dollar = "$"
+    s.paper.write(page.next(28.0), "${dollar}${nako.ui.digits(each, 2, true)} each", nako.ui.Type { size: 20.0, face: nako.ui.SEMIBOLD })
+    s.paper.problem_tip(s.window)
+}
+
+/// The field with the keyboard, by its label. Leaving one applies what was typed, and a refused value stays with why.
+pub fn App.focused(mut s: App, label: str) {
+    let now = if s.draft is .Some(own) { own.label.clone() } else { "" }
+    if now == label { return }
+    s.is_dirty = true
+    if !s.apply() { s.asks.push(nako.web.Ask { kind: "focus", at: now }); return }
+    s.draft = .None
+    for one in s.paper.fields { if one.label == label { s.draft = .Some(nako.ui.Draft { key: one.key.clone(), label: label.clone(), text: one.full.clone(), was: one.full.clone(), problem: "" }) } }
+}
+
+priv fn App.apply(mut s: App) -> bool {
+    let (key, label, text, was) = if s.draft is .Some(own) { (own.key.clone(), own.label.clone(), own.text.clone(), own.was.clone()) } else { return true }
+    let limits = nako.ui.Limits { min: .Some(0.0), is_percent: key == "tip" }
+    let typed = nako.ui.parse_typed(text, limits.is_percent)
+    let problem = if typed is .Blank { "Enter a number" } else { nako.ui.problem_with(typed, limits) }
+    if problem.len() > 0 { s.draft = .Some(nako.ui.Draft { key, label, text, was, problem }); return false }
+    if typed is .Number(value) { if key == "tip" { s.tip = value } else { s.bill = value } }
+    true
+}
+
+/// Returns 0 when nothing came of an event.
+pub fn App.event(mut s: App, kind: u32, _mods: u32, a: f32, b: f32, _c: f32, _d: f32, text: str) -> u32 {
+    if kind == nako.web.SIZE { s.window = nako.ui.spot(0.0, 0.0, a, b); s.is_dirty = true; return 1u32 }
+    if kind == nako.web.KEY && text.starts_with("Enter") && s.draft is .Some(_) { s.asks.push(nako.web.Ask { kind: "blur" }); return 1u32 }
+    0u32
+}
