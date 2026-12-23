@@ -20,6 +20,9 @@ pub fn Column.next(mut c: Column, h: f32) -> Spot {
     c.used += h + c.gap
     own
 }
+/// Where the next spot starts, for something whose height is known once it is drawn. `next` then takes that height.
+pub fn Column.y(c: Column) -> f32 { c.at.y + c.used }
+pub fn Column.skip(mut c: Column, h: f32) { c.used += h }
 /// How tall what it holds is, without the gap after the last.
 pub fn Column.height(c: Column) -> f32 { std.f32.max(0.0, c.used - c.gap) }
 
