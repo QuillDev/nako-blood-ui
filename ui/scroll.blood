@@ -1,0 +1,61 @@
+/// Parts of a window that scroll, how far each has got, and their bars.
+namespace nako.ui
+
+/// A part that scrolls, and the furthest it goes.
+pub struct Area { pub key: str, pub at: Spot, pub most: Offset }
+
+/// `areas` are the ones drawn now, the innermost last.
+pub struct Scrolls { pub offsets: Map<str, Offset> = Map.new<str, Offset>(), pub areas: Vec<Area> = [] }
+
+pub fn Scrolls.offset(s: Scrolls, key: str) -> Offset { if s.offsets.get_view(key) is .Some(own) { Offset { x: own.x, y: own.y } } else { Offset {} } }
+pub fn Scrolls.set(mut s: Scrolls, key: str, to: Offset) { s.offsets.insert(key.clone(), to) }
+
+priv fn within(value: f32, most: f32) -> f32 { std.f32.max(0.0, std.f32.min(value, most)) }
+
+/// Lets a part scroll over what it holds, `w` by `h`. Returns how far it is scrolled, kept inside that.
+pub fn Scrolls.area(mut s: Scrolls, key: str, at: Spot, w: f32, h: f32) -> Offset {
+    let most = Offset { x: std.f32.max(0.0, w - at.w), y: std.f32.max(0.0, h - at.h) }
+    let now = s.offset(key)
+    let fit = Offset { x: within(now.x, most.x), y: within(now.y, most.y) }
+    s.set(key, fit)
+    s.areas.push(Area { key: key.clone(), at, most })
+    fit
+}
+
+/// Scrolls what is under a point. The innermost part takes what it can, and the ones around it the rest. False when nothing moved.
+pub fn Scrolls.wheel(mut s: Scrolls, x: f32, y: f32, dx: f32, dy: f32) -> bool {
+    let (left_x, left_y, used) = (dx, dy, false)
+    let i = s.areas.len()
+    while i > 0 {
+        i -= 1
+        if !s.areas[i].at.has(x, y) { continue }
+        let key = s.areas[i].key.clone()
+        let now = s.offset(key)
+        let next = Offset { x: within(now.x + left_x, s.areas[i].most.x), y: within(now.y + left_y, s.areas[i].most.y) }
+        if next.x != now.x || next.y != now.y {
+            left_x -= next.x - now.x
+            left_y -= next.y - now.y
+            s.set(key, next)
+            used = true
+        }
+    }
+    used
+}
+
+/// Where an area's bar is, or an empty spot when all of it shows.
+pub fn Scrolls.thumb(s: Scrolls, i: u64, across: bool) -> Spot {
+    let a = s.areas[i]
+    let now = s.offset(a.key)
+    let (size, most, at) = if across { (a.at.w, a.most.x, now.x) } else { (a.at.h, a.most.y, now.y) }
+    if most < 1.0 || size < 40.0 { return Spot {} }
+    let long = std.f32.max(24.0, size * size / (size + most))
+    let from = (size - long) * at / most
+    if across { spot(a.at.x + from, a.at.y + a.at.h - 8.0, long, 6.0) } else { spot(a.at.x + a.at.w - 8.0, a.at.y + from, 6.0, long) }
+}
+
+/// Draws every bar over the window. A finger needs none.
+pub fn Paper.scroll_bars<Msg>(mut p: Paper<Msg>, window: Spot, s: Scrolls) {
+    if p.is_touch { return }
+    p.open(window)
+    for i in 0..s.areas.len() { for across in [false, true] { let at = s.thumb(i, across); if at.w > 0.0 { p.shade_round(at, INK, 0.18, 3.0) } } }
+}

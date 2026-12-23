@@ -1,0 +1,21 @@
+/// Scrolling one part inside another.
+namespace nako.ui
+
+test "an inner part scrolls to its end before the one around it moves" {
+    let s = Scrolls {}
+    let _ = s.area("outer", spot(0.0, 0.0, 100.0, 100.0), 0.0, 300.0)
+    let _ = s.area("inner", spot(0.0, 0.0, 100.0, 50.0), 0.0, 80.0)
+    assert s.wheel(10.0, 10.0, 0.0, 50.0)
+    assert s.offset("inner").y == 30.0
+    assert s.offset("outer").y == 20.0
+}
+test "a part that got shorter is pulled back to its end" {
+    let s = Scrolls {}
+    s.set("list", Offset { x: 0.0, y: 500.0 })
+    assert s.area("list", spot(0.0, 0.0, 100.0, 100.0), 0.0, 150.0).y == 50.0
+}
+test "nothing moves when everything already shows" {
+    let s = Scrolls {}
+    let _ = s.area("list", spot(0.0, 0.0, 100.0, 100.0), 0.0, 60.0)
+    assert !s.wheel(10.0, 10.0, 0.0, 50.0)
+}

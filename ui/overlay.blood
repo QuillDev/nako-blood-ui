@@ -1,0 +1,21 @@
+/// What sits over the page: the shade behind it, and its raised box.
+namespace nako.ui
+
+/// Darkens the window. A press on it sends `msg`.
+pub fn Paper.cover<Msg>(mut p: Paper<Msg>, window: Spot, alpha: f32, move msg: Msg) {
+    p.open(window)
+    p.shade(window, INK, alpha)
+    p.press(window, "Close", 0.0, false, .None, move msg)
+}
+
+/// The soft edge under something raised.
+pub fn Paper.shadow<Msg>(mut p: Paper<Msg>, at: Spot, radius: f32) {
+    for ring in 1..7u64 { let r = ring.to_f32(); p.shade_round(spot(at.x - r, at.y - r + 4.0, at.w + r * 2.0, at.h + r * 2.0), INK, 0.018, radius + r) }
+}
+
+/// A white box raised over the window.
+pub fn Paper.raised<Msg>(mut p: Paper<Msg>, window: Spot, at: Spot, radius: f32) {
+    p.open(window)
+    p.shadow(at, radius)
+    p.frame(at, WHITE, LINE, radius)
+}
