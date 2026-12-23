@@ -2,7 +2,7 @@
 namespace nako.ui
 
 /// A row of a side nav or a tab. `is_strong` fills the picked one black, and otherwise it is grey with bold words.
-pub struct NavItem { pub label: str, pub is_on: bool = false, pub is_strong: bool = true, pub size: f32 = 14.0, pub pad: f32 = 16.0, pub picture: Option<Picture> = .None, pub icon: str = "" }
+pub struct NavItem { pub label: str, pub is_on: bool = false, pub is_strong: bool = true, pub size: f32 = 14.0, pub pad: f32 = 16.0, pub picture: Option<Picture> = .None, pub icon: str = "", pub is_off: bool = false }
 
 pub fn Paper.nav_item<Msg>(mut p: Paper<Msg>, at: Spot, own: NavItem, move msg: Msg) {
     let radius = at.h / 2.0
@@ -19,7 +19,8 @@ pub fn Paper.nav_item<Msg>(mut p: Paper<Msg>, at: Spot, own: NavItem, move msg: 
     }
     let is_white = own.is_on && own.is_strong
     let face = if own.is_strong { MEDIUM } else if own.is_on { SEMIBOLD } else { REGULAR }
-    p.write(spot(x, at.y, at.x + at.w - x, at.h), own.label, Type { size: own.size, face, ink: if is_white { WHITE } else { INK } })
+    p.write(spot(x, at.y, at.x + at.w - x, at.h), own.label, Type { size: own.size, face, ink: if is_white { WHITE } else if own.is_off { faded(INK) } else { INK } })
+    if own.is_off { return }
     p.press(at, own.label, radius, own.is_on, if is_white { Option<u32>.None } else { .Some(INK) }, move msg)
 }
 

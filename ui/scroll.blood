@@ -42,6 +42,25 @@ pub fn Scrolls.wheel(mut s: Scrolls, x: f32, y: f32, dx: f32, dy: f32) -> bool {
     used
 }
 
+/// Scrolls with Page Up and Down, Space, Home, End and the arrows: the part under a point, or else the tallest. False for other keys.
+pub fn Scrolls.key(mut s: Scrolls, x: f32, y: f32, key: str, is_shift: bool) -> bool {
+    let found = s.areas.len()
+    let is_under = false
+    for i in 0..s.areas.len() {
+        if s.areas[i].most.y < 1.0 { continue }
+        if s.areas[i].at.has(x, y) { found = i; is_under = true } else if !is_under { if found == s.areas.len() { found = i } else if s.areas[i].at.h > s.areas[found].at.h { found = i } }
+    }
+    if found == s.areas.len() { return false }
+    let (name, most, page) = (s.areas[found].key.clone(), s.areas[found].most.y, s.areas[found].at.h * 0.875)
+    let now = s.offset(name)
+    let to = match key {
+        "PageDown" => now.y + page, "PageUp" => now.y - page, " " => if is_shift { now.y - page } else { now.y + page },
+        "Home" => 0.0f32, "End" => most, "ArrowDown" => now.y + 40.0, "ArrowUp" => now.y - 40.0, _ => return false
+    }
+    s.set(name, Offset { x: now.x, y: within(to, most) })
+    true
+}
+
 /// Where an area's bar is, or an empty spot when all of it shows.
 pub fn Scrolls.thumb(s: Scrolls, i: u64, across: bool) -> Spot {
     let a = s.areas[i]

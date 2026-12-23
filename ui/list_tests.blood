@@ -16,15 +16,23 @@ test "a search also finds a row by its keywords" {
 }
 test "the arrows stop at the end unless the list wraps" {
     let s = ListState { active: 2 }
-    let _ = s.key(sample(), "ArrowDown", false, false)
+    let _ = s.key(sample(), "ArrowDown", false, false, false)
     assert s.active == 2
-    let _ = s.key(sample(), "ArrowDown", false, true)
+    let _ = s.key(sample(), "ArrowDown", false, true, false)
     assert s.active == 0
 }
 test "a letter jumps to the next row that starts with it, but not while typing" {
     let s = ListState {}
-    let _ = s.key(sample(), "l", true, false)
+    let _ = s.key(sample(), "l", true, false, false)
     assert s.active == 0
-    let _ = s.key(sample(), "l", false, false)
+    let _ = s.key(sample(), "l", false, false, false)
     assert s.active == 2
+}
+test "letters typed quickly spell a word, and Space picks once they stop" {
+    let s = ListState { active: 2 }
+    let _ = s.key(sample(), "a", false, false, false)
+    assert s.active == 1
+    let _ = s.key(sample(), "p", false, false, true)
+    assert s.active == 1
+    assert s.key(sample(), " ", false, false, false) is .Pick { index: 1 }
 }

@@ -14,14 +14,17 @@ pub struct Choice<Msg> {
     pub picture: Option<Picture> = .None
     /// A 24-point icon path, for a row without a picture.
     pub icon: str = ""
+    /// How many lines its words take. `Paper.wrap_rows` works it out.
+    pub lines: u64 = 1
 }
 
 /// Which row is picked out, and whether the list still has to bring it into view.
-pub struct ListState { pub active: u64 = 0, pub seeks: bool = false, pub follows: bool = false, pub has_moved: bool = false }
+/// `typed` is the word being spelled to jump to a row.
+pub struct ListState { pub active: u64 = 0, pub seeks: bool = false, pub follows: bool = false, pub has_moved: bool = false, pub typed: str = "" }
 
-/// How a list draws. `marks_current` starts at the current row and makes it bold.
+/// How a list draws. `marks_current` starts at the current row and makes it bold. `extra` counts rows kept under the list, which the keys reach too.
 @derive(Copy)
-pub struct ListLook { pub row_h: f32 = 36.0, pub marks_current: bool = true }
+pub struct ListLook { pub row_h: f32 = 36.0, pub marks_current: bool = true, pub extra: u64 = 0 }
 
 pub enum ListKey { Ignored, Used, Close, Pick { index: u64 } }
 
@@ -72,9 +75,19 @@ pub fn row_top<Msg>(rows: [Choice<Msg>], index: u64, row_h: f32) -> f32 {
     for i in 0..rows.len() {
         if rows[i].group != group { group = rows[i].group.clone(); y += 28.0 }
         if i == index { return y }
-        y += row_h
+        y += row_tall(rows[i].lines, row_h)
     }
     y
+}
+priv fn row_tall(lines: u64, row_h: f32) -> f32 { row_h + (std.num.max(lines, 1) - 1).to_f32() * 20.0 }
+
+/// Lets long rows go over more lines in a list this wide, instead of being cut.
+pub fn Paper.wrap_rows<Msg>(p: Paper<Msg>, mut rows: Vec<Choice<Msg>>, w: f32) {
+    for i in 0..rows.len() {
+        let used = 62.0f32
+        if rows[i].picture is .Some(one) { used += one.size + 8.0 } else if rows[i].icon.len() > 0 { used += 24.0 }
+        rows[i].lines = p.text.lines(rows[i].label, if rows[i].is_current { SEMIBOLD } else { REGULAR }, 14.0, w - used).len()
+    }
 }
 /// How tall every row is together, or the words that say there are none.
 pub fn list_height<Msg>(rows: [Choice<Msg>], row_h: f32) -> f32 { if rows.len() == 0 { 68.0 } else { row_top(rows, rows.len(), row_h) + 4.0 } }
@@ -89,11 +102,12 @@ pub fn Paper.list<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, key: str, rows: [
         if look.marks_current { for i in 0..rows.len() { if rows[i].is_current { s.active = i } } }
         scrolls.set(key, Offset { x: 0.0, y: std.f32.max(0.0, row_top(rows, s.active, row_h) - at.h / 2.0) })
     }
-    if s.active >= rows.len() { s.active = 0 }
-    if s.follows {
+    if s.active >= rows.len() + look.extra { s.active = 0 }
+    if s.follows && s.active < rows.len() {
         s.follows = false
+        let tall = row_tall(rows[s.active].lines, row_h)
         let (now, top) = (scrolls.offset(key), row_top(rows, s.active, row_h))
-        if top - 28.0 < now.y { scrolls.set(key, Offset { x: 0.0, y: std.f32.max(0.0, top - 28.0) }) } else if top + row_h + 8.0 > now.y + at.h { scrolls.set(key, Offset { x: 0.0, y: top + row_h + 8.0 - at.h }) }
+        if top - 28.0 < now.y { scrolls.set(key, Offset { x: 0.0, y: std.f32.max(0.0, top - 28.0) }) } else if top + tall + 8.0 > now.y + at.h { scrolls.set(key, Offset { x: 0.0, y: top + tall + 8.0 - at.h }) }
     }
     let scroll = scrolls.area(key, at, 0.0, list_height(rows, row_h))
     p.open(at)
@@ -103,30 +117,32 @@ pub fn Paper.list<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, key: str, rows: [
     for i in 0..rows.len() {
         let one = rows[i]
         if one.group != group { group = one.group.clone(); p.write(spot(at.x + 12.0, y, at.w, 28.0), group, Type { size: 12.0, face: MEDIUM, ink: GREY }); y += 28.0 }
-        let own = spot(at.x + 4.0, y, at.w - 8.0, row_h)
+        let tall = row_tall(one.lines, row_h)
+        let own = spot(at.x + 4.0, y, at.w - 8.0, tall)
         // The pointer only picks a row out once it moves, so opening a list under it changes nothing.
         if own.has(p.pointer_x, p.pointer_y) && s.has_moved { s.active = i }
         if own.meets(at) {
             if i == s.active { p.block(own, FILL, 11.0) }
             let x = own.x + 10.0
             if one.picture is .Some(picture) {
-                p.picture(spot(x, y + (row_h - picture.size) / 2.0, picture.size, picture.size), picture.sources, picture.letters)
+                p.picture(spot(x, y + (tall - picture.size) / 2.0, picture.size, picture.size), picture.sources, picture.letters)
                 x += picture.size + 8.0
-            } else if one.icon.len() > 0 { p.icon(spot(x, y + (row_h - 16.0) / 2.0, 16.0, 16.0), one.icon, INK); x += 24.0 }
+            } else if one.icon.len() > 0 { p.icon(spot(x, y + (tall - 16.0) / 2.0, 16.0, 16.0), one.icon, INK); x += 24.0 }
             let face = if one.is_current && look.marks_current { SEMIBOLD } else { REGULAR }
-            let text = p.short(one.label, 14.0, face, own.x + own.w - x - 34.0)
-            p.write(spot(x, y, own.w, row_h), text, Type { size: 14.0, face })
-            if one.is_current { p.icon(spot(own.x + own.w - 26.0, y + (row_h - 16.0) / 2.0, 16.0, 16.0), TICK, INK) }
+            let room = own.x + own.w - x - 34.0
+            if one.lines > 1 { let _ = p.paragraph(x, y + (tall - one.lines.to_f32() * 20.0) / 2.0, room, one.label, Type { size: 14.0, face }, 20.0) } else { let text = p.short(one.label, 14.0, face, room); p.write(spot(x, y, own.w, tall), text, Type { size: 14.0, face }) }
+            if one.is_current { p.icon(spot(own.x + own.w - 26.0, y + (tall - 16.0) / 2.0, 16.0, 16.0), TICK, INK) }
             p.press(own, one.label, 11.0, one.is_current, .None, one.msg.clone())
         }
-        y += row_h
+        y += tall
     }
     s.has_moved = false
     p.follows_pointer = true
 }
 
 /// What a key does in an open list. `wraps` goes from the last row to the first. While typing in a search, letters, Home and End stay with the field.
-pub fn ListState.key<Msg>(mut s: ListState, rows: [Choice<Msg>], key: str, is_typing: bool, wraps: bool) -> ListKey {
+/// `is_quick` is for a key soon after the last one, so letters spell a word.
+pub fn ListState.key<Msg>(mut s: ListState, rows: [Choice<Msg>], key: str, is_typing: bool, wraps: bool, is_quick: bool) -> ListKey {
     let count = rows.len()
     s.has_moved = false
     match key {
@@ -139,10 +155,17 @@ pub fn ListState.key<Msg>(mut s: ListState, rows: [Choice<Msg>], key: str, is_ty
         _ => ()
     }
     if is_typing || key.len() != 1 { return .Ignored }
-    // A letter jumps to the next row that starts with it.
-    for step in 1..=count {
+    if !is_quick { s.typed = "" }
+    if key == " " && s.typed.len() == 0 { return if s.active < count { ListKey.Pick { index: s.active } } else { .Used } }
+    // Letters jump to the next row that starts with them. The same letter again goes to the one after.
+    let letter = lower_case(key)
+    s.typed.push(letter)
+    let is_repeat = s.typed.replace(letter, "").len() == 0
+    let wanted: str = if is_repeat { letter.clone() } else { s.typed.clone() }
+    let first: u64 = if is_repeat { 1 } else { 0 }
+    for step in first..count + first {
         let i = (s.active + step) % count
-        if lower_case(rows[i].label).starts_with(lower_case(key)) { s.active = i; s.follows = true; break }
+        if lower_case(rows[i].label).starts_with(wanted) { s.active = i; s.follows = true; break }
     }
     .Used
 }

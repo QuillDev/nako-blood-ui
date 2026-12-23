@@ -242,7 +242,7 @@ pub fn Paper.grid<Msg: std.Clone>(mut p: Paper<Msg>, g: Grid<Msg>, at: Offset, s
                 p.cell(g, own, c, row, column)
                 if selected is .Some(b) {
                     let is_active = active.row == row && active.column == column
-                    if is_active { p.outline(own, INK, 2.0) } else if row >= b.top && row <= b.bottom && column >= b.left && column <= b.right { p.shade(own, 0x808080u32, 0.2) }
+                    if is_active { p.outline(own, INK, 2.0); p.outline(spot(own.x + 2.0, own.y + 2.0, own.w - 4.0, own.h - 4.0), WHITE, 1.0) } else if row >= b.top && row <= b.bottom && column >= b.left && column <= b.right { p.shade(own, 0x808080u32, 0.2) }
                 }
             }
             let rule = g.rules[row]

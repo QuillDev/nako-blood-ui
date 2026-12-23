@@ -4,8 +4,11 @@ namespace nako.ui
 @derive(Copy, Eq)
 pub enum ButtonKind { Quiet, Main, Plain }
 
-/// `label` is what it shows and what a screen reader says.
-pub struct Button { pub label: str, pub kind: ButtonKind = .Quiet, pub size: f32 = 14.0, pub face: u8 = 1u8 }
+/// Half as strong, for something that can't be used right now.
+pub fn faded(rgb: u32) -> u32 { ((rgb >> 1u32) & 0x7f7f7fu32) + 0x808080u32 }
+
+/// `label` is what it shows and what a screen reader says. One that `is_off` is dimmed and does nothing.
+pub struct Button { pub label: str, pub kind: ButtonKind = .Quiet, pub size: f32 = 14.0, pub face: u8 = 1u8, pub is_off: bool = false }
 
 /// How wide a button is with `pad` on each side of its words.
 pub fn Paper.button_width<Msg>(p: Paper<Msg>, own: Button, pad: f32) -> f32 { p.text.width(own.label, own.face, own.size) + pad * 2.0 }
@@ -16,8 +19,9 @@ pub fn Paper.button<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, move msg: Msg
 pub fn Paper.button_named<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, name: str, move msg: Msg) {
     if p.is_loading { p.bar(at); return }
     let is_main = own.kind is .Main
-    if !(own.kind is .Plain) { p.block(at, if is_main { INK } else { FILL }, at.h / 2.0) }
-    p.write(at, own.label, Type { size: own.size, face: own.face, ink: if is_main { WHITE } else { INK }, align: .Center })
+    if !(own.kind is .Plain) { let fill = if is_main { INK } else { FILL }; p.block(at, if own.is_off { faded(fill) } else { fill }, at.h / 2.0) }
+    p.write(at, own.label, Type { size: own.size, face: own.face, ink: if is_main { WHITE } else if own.is_off { faded(INK) } else { INK }, align: .Center })
+    if own.is_off { return }
     p.press(at, if name.len() > 0 { name } else { own.label }, at.h / 2.0, false, if is_main { Option<u32>.None } else { .Some(INK) }, move msg)
 }
 

@@ -60,14 +60,16 @@ pub fn Paper.text_field<Msg>(mut p: Paper<Msg>, at: Spot, own: TextField) {
 }
 
 /// A pill that shows what is picked and opens a list.
-pub struct Dropdown { pub label: str, pub text: str, pub is_open: bool = false, pub size: f32 = 14.0, pub is_bold: bool = false, pub fill: u32 = 0xf1f1f4u32 }
+pub struct Dropdown { pub label: str, pub text: str, pub is_open: bool = false, pub size: f32 = 14.0, pub is_bold: bool = false, pub fill: u32 = 0xf1f1f4u32, pub is_off: bool = false }
 
 pub fn Paper.dropdown<Msg>(mut p: Paper<Msg>, at: Spot, own: Dropdown, move msg: Msg) {
     if p.is_loading { p.bar(at); return }
     if own.is_open { p.frame(at, own.fill, PALE, at.h / 2.0) } else { p.block(at, own.fill, at.h / 2.0) }
     let face = if own.is_bold { SEMIBOLD } else { REGULAR }
+    let ink = if own.is_off { faded(INK) } else { INK }
     let text = p.short(own.text, own.size, face, at.w - 50.0)
-    p.write(spot(at.x + 13.0, at.y, at.w - 40.0, at.h), text, Type { size: own.size, face, ink: INK })
-    p.icon(spot(at.x + at.w - 29.0, at.y + (at.h - 16.0) / 2.0, 16.0, 16.0), CHEVRON, INK)
+    p.write(spot(at.x + 13.0, at.y, at.w - 40.0, at.h), text, Type { size: own.size, face, ink })
+    p.icon(spot(at.x + at.w - 29.0, at.y + (at.h - 16.0) / 2.0, 16.0, 16.0), CHEVRON, ink)
+    if own.is_off { return }
     p.press(at, "${own.label}: ${own.text}", at.h / 2.0, false, .Some(INK), move msg)
 }

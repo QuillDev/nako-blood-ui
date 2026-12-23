@@ -188,7 +188,8 @@ pub fn Paper.detail<Msg>(mut p: Paper<Msg>, view: Spot, at: Spot, c: Detail, tal
     p.frame(at, WHITE, LINE, 16.0)
     p.write(spot(at.x + 13.0, at.y + 13.0, w, 20.0), c.title, bold)
     p.write(spot(at.x + 13.0, at.y + 13.0, w - 62.0, 20.0), c.side, Type { size: 13.0, ink: GREY, align: .Right })
-    p.icon_button(spot(at.x + w - 37.0, at.y + 9.0, 28.0, 28.0), IconButton { label: c.close_label.clone(), icon: CLOSE.clone() }, move close)
+    let close_w: f32 = if is_compact { 36.0 } else { 28.0 }
+    p.icon_button(spot(at.x + w - 23.0 - close_w / 2.0, at.y + 23.0 - close_w / 2.0, close_w, close_w), IconButton { label: c.close_label.clone(), icon: CLOSE.clone() }, move close)
     let pane = spot(at.x + 13.0, at.y + 41.0, w - 26.0, at.h - AROUND)
     let scroll = scrolls.area(key, spot(at.x, pane.y, w, pane.h), 0.0, body)
     p.open(pane.cut(view))

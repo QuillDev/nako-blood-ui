@@ -10,12 +10,14 @@ export function connect(e, handle) {
     new Uint8Array(e.memory.buffer, at, bytes.length).set(bytes)
     try { return use(at) } finally { e.blood_free(at, Math.max(bytes.length, 1)) }
   }
+  const address = () => location.pathname + location.hash
   const wake = () => dispatchEvent(new Event('nako-wake'))
   const tell = (kind, mods = 0, a = 0, b = 0, c = 0, d = 0, text = '') => {
     const bytes = encoder.encode(text)
     return e.nako_event ? put(bytes, at => e.nako_event(handle, kind, mods, a, b, c, d, at, bytes.length)) : 0
   }
-  const mods = v => (v.ctrlKey || v.metaKey ? 1 : 0) | (v.shiftKey ? 2 : 0) | (v.altKey ? 4 : 0)
+  const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
+  const mods = v => (v.ctrlKey || v.metaKey ? 1 : 0) | (v.shiftKey ? 2 : 0) | (v.altKey ? 4 : 0) | ((isMac ? v.metaKey : v.ctrlKey) ? 8 : 0)
 
   /** Runs what Blood asked for. Returns text for the clipboard, when a copy was among it. */
   function serve() {
@@ -28,8 +30,8 @@ export function connect(e, handle) {
     let copied
     for (const { kind, tag, method, at: where, body } of asks) {
       if (kind === 'fetch') void send(tag, method, where, body)
-      else if (kind === 'go' && location.pathname !== where) history.pushState(null, '', where)
-      else if (kind === 'replace' && location.pathname !== where) history.replaceState(null, '', where)
+      else if (kind === 'go' && address() !== where) history.pushState(null, '', where)
+      else if (kind === 'replace' && address() !== where) history.replaceState(null, '', where)
       else if (kind === 'back') history.back()
       else if (kind === 'copy') copied = body
       else if (kind === 'keep') { sessionStorage.setItem(app.keep, body); localStorage.setItem(app.keep, body) }
@@ -38,6 +40,8 @@ export function connect(e, handle) {
       else if (kind === 'hint') { clearTimeout(hinting); if (where) hinting = setTimeout(() => { if (tell(KIND.hint)) done() }, 500) }
       else if (kind === 'link') cover(where, body)
       else if (kind === 'say') say(body)
+      else if (kind === 'cursor') document.getElementById('surface').style.cursor = where
+      else if (kind === 'again') again()
       else if (kind === 'focus' && body === 'now') { const field = fieldNamed(where); field?.focus({ preventScroll: true }); field?.select() }
       else if (kind === 'focus') setTimeout(() => fieldNamed(where)?.focus({ preventScroll: true }))
       else if (kind === 'blur') document.activeElement?.blur()
@@ -45,6 +49,12 @@ export function connect(e, handle) {
     return copied
   }
   let hinting = 0
+  /** Repeats the last move on the next frame, for a drag that holds still past an edge. */
+  let repeating = 0, moved = null
+  function again() {
+    cancelAnimationFrame(repeating)
+    repeating = requestAnimationFrame(() => { if (moved && tell(KIND.move, ...moved)) done() })
+  }
   /** Runs a job in a second copy of the module, so the page never waits for it. */
   let worker = null
   async function rerun(job) {
@@ -90,10 +100,37 @@ export function connect(e, handle) {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
+  /** A number's commas come and go as it is typed, so the caret keeps the same digits after it. */
+  const isNumber = field => typing(field) && /^[-$\d,.]*%?$/.test(field.value)
+  const digitsAfter = (text, at) => text.slice(at).replaceAll(',', '').length
+  addEventListener('beforeinput', v => {
+    const field = v.target
+    if (!isNumber(field) || v.isComposing) return
+    const isDelete = v.inputType === 'deleteContentForward' && field.selectionStart === field.selectionEnd
+    const after = digitsAfter(field.value, field.selectionEnd) - (isDelete ? 1 : 0)
+    queueMicrotask(() => {
+      if (document.activeElement !== field || !isNumber(field)) return
+      let caret = field.value.length
+      for (let left = after; left > 0 && caret > 0; caret -= 1) if (field.value[caret - 1] !== ',') left -= 1
+      field.setSelectionRange(caret, caret)
+    })
+  }, true)
+
+  let lastKey = 0
   const typing = target => target instanceof HTMLInputElement
   addEventListener('keydown', v => {
     if (v.isComposing) return
-    const used = tell(KIND.key, mods(v), typing(v.target) ? 1 : 0, 0, 0, 0, v.key)
+    // Steps over a comma, so the key removes the digit beyond it.
+    if (isNumber(v.target) && v.target.selectionStart === v.target.selectionEnd) {
+      const { selectionStart: at, value } = v.target
+      if (v.key === 'Backspace' && value[at - 1] === ',') v.target.setSelectionRange(at - 1, at - 1)
+      if (v.key === 'Delete' && value[at] === ',') v.target.setSelectionRange(at + 1, at + 1)
+    }
+    const quick = v.timeStamp - lastKey < 700 ? 1 : 0
+    lastKey = v.timeStamp
+    // A focused button's name goes along, so an app can tell a list's button from the rest.
+    const on = v.target instanceof HTMLButtonElement ? v.target.ariaLabel ?? '' : ''
+    const used = tell(KIND.key, mods(v), typing(v.target) ? 1 : 0, quick, 0, 0, `${v.key}\n${on}`)
     if (used) { v.preventDefault(); v.stopImmediatePropagation() }
     done()
   }, true)
@@ -123,7 +160,8 @@ export function connect(e, handle) {
     if (used) done()
   }, true)
   addEventListener('pointermove', v => {
-    if (!finger) { if (tell(KIND.move, mods(v), v.clientX, v.clientY, v.buttons)) done(); return }
+    moved = [mods(v), v.clientX, v.clientY, v.buttons]
+    if (!finger) { if (tell(KIND.move, ...moved)) done(); return }
     const [dx, dy] = [finger.x - v.clientX, finger.y - v.clientY]
     if (!finger.isMoving && Math.hypot(v.clientX - finger.from.x, v.clientY - finger.from.y) < 8) return
     finger.isMoving = true
@@ -171,16 +209,23 @@ export function connect(e, handle) {
   addEventListener('focusin', v => { if (typing(v.target)) setTimeout(() => { const field = v.target; if (document.activeElement === field && !field.dataset.typed) field.select() }) })
   addEventListener('beforeinput', v => { if (typing(v.target)) v.target.dataset.typed = '1' }, true)
   addEventListener('focusout', v => { if (typing(v.target)) delete v.target.dataset.typed })
-  addEventListener('popstate', () => { tell(KIND.address, 0, 0, 0, 0, 0, location.pathname); done() })
+  addEventListener('popstate', () => { tell(KIND.address, 0, 0, 0, 0, 0, address()); done() })
   addEventListener('focus', () => { tell(KIND.focus); done() })
-  const size = () => tell(KIND.size, (matchMedia('(pointer: coarse)').matches ? 1 : 0) | (/Mac|iPhone|iPad/.test(navigator.userAgent) ? 2 : 0), innerWidth, innerHeight)
+  /** What a phone's rounded corners and bars take at each edge. */
+  const edges = document.createElement('div')
+  edges.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left)'
+  document.body.append(edges)
+  const size = () => {
+    const { paddingTop, paddingBottom, paddingLeft } = getComputedStyle(edges)
+    tell(KIND.size, (matchMedia('(pointer: coarse)').matches ? 1 : 0) | (isMac ? 2 : 0), innerWidth, innerHeight, 0, 0, [paddingTop, paddingBottom, paddingLeft].map(one => Math.round(parseFloat(one) || 0)).join(' '))
+  }
   addEventListener('resize', () => { size(); done() })
 
   /** Lets the app read what its pages start from. Blood shows their shape meanwhile. */
   const begin = async () => {
     size()
     tell(KIND.id, 0, 0, 0, 0, 0, crypto.randomUUID())
-    tell(KIND.address, 0, 0, 0, 0, 0, location.pathname)
+    tell(KIND.address, 0, 0, 0, 0, 0, address())
     serve()
     await app.start(e, handle, put, sessionStorage.getItem(app.keep) ?? localStorage.getItem(app.keep) ?? '')
     done()

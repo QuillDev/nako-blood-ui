@@ -19,3 +19,10 @@ test "nothing moves when everything already shows" {
     let _ = s.area("list", spot(0.0, 0.0, 100.0, 100.0), 0.0, 60.0)
     assert !s.wheel(10.0, 10.0, 0.0, 50.0)
 }
+test "the End key goes to the bottom of the tallest part" {
+    let s = Scrolls {}
+    let _ = s.area("side", spot(0.0, 0.0, 100.0, 50.0), 0.0, 200.0)
+    let _ = s.area("page", spot(100.0, 0.0, 100.0, 400.0), 0.0, 1000.0)
+    assert s.key(-1.0, -1.0, "End", false)
+    assert s.offset("page").y == 600.0 && s.offset("side").y == 0.0
+}

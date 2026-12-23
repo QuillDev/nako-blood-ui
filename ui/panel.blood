@@ -60,15 +60,18 @@ pub fn Paper.list_panel<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, at: Spo
         p.block(spot(at.x, at.y + own.search_h, at.w, 1.0), LINE, 0.0)
     }
     let list = at.h - head - own.foot_h(look.row_h)
+    let look = ListLook { extra: if own.foot is .Some(_) { 1 } else { 0 }, ..look }
+    let has_moved = s.has_moved
     p.list(spot(at.x + 1.0, at.y + head, at.w - 2.0, list), key, rows, look, mut s, mut scrolls)
     if own.foot is .Some(foot) {
         p.open(at)
         let y = at.y + head + list
         p.block(spot(at.x, y, at.w, 1.0), LINE, 0.0)
         let one = spot(at.x + 5.0, y + 5.0, at.w - 10.0, look.row_h)
+        if has_moved && one.has(p.pointer_x, p.pointer_y) { s.active = rows.len() }
         if s.active == rows.len() { p.block(one, FILL, 11.0) }
         p.icon(spot(one.x + 10.0, one.y + (look.row_h - 16.0) / 2.0, 16.0, 16.0), foot.icon, INK)
         p.write(spot(one.x + 34.0, one.y, one.w, look.row_h), foot.label, Type { size: 14.0, face: MEDIUM })
-        p.press(one, foot.label, 11.0, false, .Some(INK), foot.msg.clone())
+        p.press(one, foot.label, 11.0, false, .None, foot.msg.clone())
     }
 }
