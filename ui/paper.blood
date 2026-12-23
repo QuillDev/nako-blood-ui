@@ -55,7 +55,9 @@ priv fn Paper.shows<Msg>(p: Paper<Msg>, at: Spot) -> bool { p.regions[p.now()].a
 pub fn Paper.block<Msg>(mut p: Paper<Msg>, at: Spot, fill: u32, radius: f32) {
     if !p.shows(at) { return }
     let i = p.now()
-    p.regions[i].blocks.push(Block { at, fill, alpha: 1.0, radius, border: .None, line: 0.0 })
+    // Dark shapes stay pale until what they belong to is here.
+    let own = if p.is_loading && fill == INK { LINE } else { fill }
+    p.regions[i].blocks.push(Block { at, fill: own, alpha: 1.0, radius, border: .None, line: 0.0 })
 }
 pub fn Paper.shade<Msg>(mut p: Paper<Msg>, at: Spot, fill: u32, alpha: f32) {
     if !p.shows(at) { return }
