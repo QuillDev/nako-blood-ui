@@ -1,0 +1,22 @@
+/// Where a card goes beside a cell.
+namespace nako.ui
+
+priv fn view() -> Spot { spot(0.0, 0.0, 1000.0, 800.0) }
+
+test "a card goes under its cell when it fits there" {
+    let at = beside(spot(500.0, 100.0, 80.0, 28.0), view(), 300.0, 200.0)
+    assert at.y == 134.0 && at.x == 280.0 && at.h == 200.0
+}
+test "a card near the bottom goes above its cell" {
+    let at = beside(spot(500.0, 700.0, 80.0, 28.0), view(), 300.0, 200.0)
+    assert at.y + at.h == 694.0
+}
+test "a card too tall for above or below goes at the cell's side" {
+    let cell = spot(300.0, 400.0, 80.0, 28.0)
+    let at = beside(cell, view(), 300.0, 600.0)
+    assert !at.meets(cell) && at.x == 386.0
+}
+test "a card never leaves the view" {
+    let at = beside(spot(0.0, 400.0, 1000.0, 28.0), view(), 300.0, 2000.0)
+    assert at.y >= 8.0 && at.y + at.h <= 792.0
+}

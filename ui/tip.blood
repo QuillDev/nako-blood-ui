@@ -1,0 +1,27 @@
+/// Words beside the pointer or a field.
+namespace nako.ui
+
+/// Explains what is under the pointer, kept inside the window.
+pub fn Paper.tooltip<Msg>(mut p: Paper<Msg>, window: Spot, text: str) {
+    if text.len() == 0 { return }
+    let lines = p.text.lines(text, REGULAR, 12.0, 320.0)
+    let w = 0.0f32
+    for line in lines { w = std.f32.max(w, p.text.width(text[line.0..line.1].clone(), REGULAR, 12.0)) }
+    let h = lines.len().to_f32() * 16.0 + 10.0
+    let at = spot(std.f32.max(8.0, std.f32.min(p.pointer_x, window.w - w - 24.0)), p.pointer_y + 20.0, w + 16.0, h)
+    if at.y + h > window.h - 4.0 { at.y = p.pointer_y - h - 8.0 }
+    p.raised(window, at, 8.0)
+    let _ = p.paragraph(at.x + 8.0, at.y + 5.0, w + 1.0, text, Type { size: 12.0 }, 16.0)
+}
+
+/// Says under a field why what is typed can't be used.
+pub fn Paper.problem_tip<Msg>(mut p: Paper<Msg>, window: Spot) {
+    let held: Option<(Spot, str)> = if p.problem is .Some(note) { .Some((note.at, note.text.clone())) } else { .None }
+    let .Some(note) = held else { return }
+    let (from, text) = (note.0, note.1.clone())
+    let w = p.text.width(text, REGULAR, 13.0) + 24.0
+    let at = spot(std.f32.max(8.0, std.f32.min(from.x, window.w - w - 8.0)), from.y + from.h + 6.0, w, 32.0)
+    if at.y + at.h > window.h { at.y = from.y - 38.0 }
+    p.raised(window, at, 10.0)
+    p.write(spot(at.x + 12.0, at.y, w, 32.0), text, Type {})
+}

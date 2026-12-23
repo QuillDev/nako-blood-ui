@@ -1,0 +1,202 @@
+/// A card that says how a figure is worked out: steps, a table or a list, then the total.
+namespace nako.ui
+
+priv const CLOSE: str = "M18 6 6 18M6 6l12 12"
+
+/// An amount as it is written, and the number behind it, which shows under the pointer.
+pub struct Figure { pub text: str, pub exact: f64 }
+/// `figures` go under a table's columns. A list only has the amount.
+pub struct DetailRow { pub label: str, pub amount: Figure, pub figures: Vec<Option<Figure>> = [], pub picture: Option<Picture> = .None }
+/// `line` says how the step is worked out. Without one, `rows` go over it.
+pub struct DetailStep { pub label: str, pub figure: Figure, pub line: str = "", pub rows: Vec<DetailRow> = [] }
+
+/// `side` sits at the right of the title. `picture_size` is the room pictures in the table take, 0 for none.
+pub struct Detail {
+    pub title: str
+    pub side: str = ""
+    pub line: str = ""
+    pub note: str = ""
+    pub steps: Vec<DetailStep> = []
+    pub columns: Vec<str> = []
+    pub amount_head: str = "Amount"
+    pub table: Vec<DetailRow> = []
+    pub picture_size: f32 = 0.0
+    pub list: Vec<DetailRow> = []
+    pub total_label: str = ""
+    pub total: str = ""
+    /// What a screen reader says for the button that closes it.
+    pub close_label: str = "Close"
+}
+
+priv fn Detail.indent(c: Detail) -> f32 { if c.picture_size > 0.0 { c.picture_size + 8.0 } else { 0.0 } }
+
+/// The card's width: as wide as its table or list needs, between 288 and 512.
+pub fn Paper.detail_width<Msg>(p: Paper<Msg>, c: Detail, window_w: f32, is_compact: bool) -> f32 {
+    let size: f32 = if is_compact { 12.0 } else { 13.0 }
+    let most = p.text.width(c.title, SEMIBOLD, 13.0) + p.text.width(c.side, REGULAR, 13.0) + 48.0
+    most = std.f32.max(most, p.text.width(c.total_label, SEMIBOLD, 13.0) + p.text.width(c.total, SEMIBOLD, 13.0) + 24.0)
+    if c.table.len() > 0 {
+        let own = 0.0f32
+        for row in c.table { own = std.f32.max(own, p.text.width(row.label, REGULAR, size) + c.indent()) }
+        for w in p.detail_columns(c, is_compact) { own += w }
+        most = std.f32.max(most, own)
+    }
+    for step in c.steps { most = std.f32.max(most, p.rows_width(step.rows)) }
+    most = std.f32.max(most, p.rows_width(c.list))
+    for step in c.steps { most = std.f32.max(most, p.text.width(step.label, SEMIBOLD, 13.0) + p.text.width(step.figure.text, SEMIBOLD, 13.0) + 24.0) }
+    std.f32.min(std.f32.min(512.0, window_w - 16.0), std.f32.max(288.0, most + 26.0))
+}
+
+/// How wide each column after the names is, the amount last.
+priv fn Paper.detail_columns<Msg>(p: Paper<Msg>, c: Detail, is_compact: bool) -> Vec<f32> {
+    let size: f32 = if is_compact { 12.0 } else { 13.0 }
+    let pad: f32 = if is_compact { 8.0 } else { 12.0 }
+    let out: Vec<f32> = []
+    for i in 0..=c.columns.len() {
+        let most: f32 = if is_compact { 56.0 } else { 80.0 }
+        let head: str = if i < c.columns.len() { c.columns[i].clone() } else { c.amount_head.clone() }
+        for word in head.split(" ") { most = std.f32.max(most, p.text.width(word, REGULAR, size) + pad) }
+        for row in c.table {
+            if i == c.columns.len() { most = std.f32.max(most, p.text.width(row.amount.text, REGULAR, size) + pad) } else if row.figures[i] is .Some(f) { most = std.f32.max(most, p.text.width(f.text, REGULAR, size) + pad) }
+        }
+        out.push(most)
+    }
+    out
+}
+
+priv fn Paper.detail_list<Msg>(mut p: Paper<Msg>, x: f32, y: f32, w: f32, rows: [DetailRow]) -> f32 {
+    let top = y
+    for row in rows {
+        let amount = p.text.width(row.amount.text, REGULAR, 13.0)
+        let lines = std.num.max(1, p.text.lines(row.label, REGULAR, 13.0, w - amount - 12.0).len())
+        let h = lines.to_f32() * 20.0 + 8.0
+        let _ = p.paragraph(x, top + 4.0, w - amount - 12.0, row.label, Type { size: 13.0, face: REGULAR, ink: INK }, 20.0)
+        p.explain(spot(x + w - amount - 4.0, top, amount + 4.0, h), std.json.encode<f64>(row.amount.exact))
+        p.write(spot(x + w - amount - 4.0, top, amount + 4.0, h), row.amount.text, Type { size: 13.0, face: REGULAR, ink: INK, align: .Right })
+        top += h
+    }
+    top - y
+}
+
+/// Everything between the card's name and its total. Returns the height.
+priv fn Paper.detail_body<Msg>(mut p: Paper<Msg>, x: f32, y: f32, w: f32, c: Detail, is_compact: bool) -> f32 {
+    let top = y
+    let has_steps = c.steps.len() > 0
+    if c.line.len() > 0 && !has_steps { top += p.paragraph(x, top, w, c.line, Type { size: 13.0, face: REGULAR, ink: INK }, 20.0) }
+    if c.note.len() > 0 { if top > y { top += 4.0 }; top += p.paragraph(x, top, w, c.note, Type { size: 13.0, face: REGULAR, ink: GREY }, 20.0) }
+    if top > y { top += 8.0 }
+    for step in c.steps {
+        if step.line.len() == 0 {
+            top += p.detail_list(x, top, w, step.rows) + 4.0
+            p.block(spot(x, top, w, 1.0), LINE, 0.0)
+            top += 5.0
+        }
+        p.write(spot(x, top, w, 20.0), step.label, Type { size: 13.0, face: SEMIBOLD, ink: INK })
+        p.explain(spot(x + w - 80.0, top, 80.0, 20.0), std.json.encode<f64>(step.figure.exact))
+        p.write(spot(x, top, w, 20.0), step.figure.text, Type { size: 13.0, face: SEMIBOLD, ink: INK, align: .Right })
+        top += 20.0
+        if step.line.len() > 0 { top += p.paragraph(x, top, w, step.line, Type { size: 13.0, face: REGULAR, ink: GREY }, 20.0) }
+        top += 12.0
+    }
+    if has_steps && c.line.len() > 0 { top += p.paragraph(x, top, w, c.line, Type { size: 13.0, face: REGULAR, ink: INK }, 20.0) + 4.0 }
+    if c.table.len() > 0 {
+        // On a phone, more than three columns leave no room for small pictures.
+        let is_tight = is_compact && c.columns.len() > 3 && c.picture_size > 0.0 && c.picture_size <= 24.0
+        let size: f32 = if !is_compact { 13.0 } else if is_tight { 11.0 } else { 12.0 }
+        let columns = p.detail_columns(c, is_compact)
+        let rest = 0.0f32
+        for one in columns { rest += one }
+        let deep = 1u64
+        for i in 0..columns.len() {
+            let word: str = if i < c.columns.len() { c.columns[i].clone() } else { c.amount_head.clone() }
+            deep = std.num.max(deep, p.text.lines(word, REGULAR, size, columns[i] - 8.0).len())
+        }
+        let left = x + w - rest
+        for i in 0..columns.len() {
+            let word: str = if i < c.columns.len() { c.columns[i].clone() } else { c.amount_head.clone() }
+            let lines = p.text.lines(word, REGULAR, size, columns[i] - 8.0)
+            for n in 0..lines.len() { p.write(spot(left, top + (deep - lines.len() + n).to_f32() * 20.0, columns[i], 20.0), word[lines[n].0..lines[n].1].clone(), Type { size: size, face: REGULAR, ink: GREY, align: .Right }) }
+            left += columns[i]
+        }
+        top += deep.to_f32() * 20.0 + 4.0
+        for row in c.table {
+            let indent: f32 = if is_tight { 0.0 } else { c.indent() }
+            let room = w - rest - indent
+            let lines = p.text.lines(row.label, REGULAR, size, room)
+            let h = std.f32.max(std.f32.max(28.0, c.indent()), lines.len().to_f32() * 20.0)
+            if !is_tight { if row.picture is .Some(own) { p.picture(spot(x, top + (h - own.size) / 2.0, own.size, own.size), own.sources, own.letters) } }
+            let _ = p.paragraph(x + indent, top + (h - lines.len().to_f32() * 20.0) / 2.0, room, row.label, Type { size: size, face: REGULAR, ink: INK }, 20.0)
+            left = x + w - rest
+            for i in 0..columns.len() {
+                let text: str = if i == c.columns.len() { row.amount.text.clone() } else if row.figures[i] is .Some(f) { f.text.clone() } else { "" }
+                let exact: Option<f64> = if i == c.columns.len() { .Some(row.amount.exact) } else if row.figures[i] is .Some(f) { .Some(f.exact) } else { .None }
+                if exact is .Some(value) { p.explain(spot(left, top, columns[i], h), std.json.encode<f64>(value)) }
+                p.write(spot(left - 4.0, top, columns[i] + 4.0, h), text, Type { size: size, face: REGULAR, ink: INK, align: .Right })
+                left += columns[i]
+            }
+            top += h
+        }
+    }
+    top += p.detail_list(x, top, w, c.list)
+    top - y
+}
+
+priv fn Paper.rows_width<Msg>(p: Paper<Msg>, rows: [DetailRow]) -> f32 {
+    let most = 0.0f32
+    for row in rows { most = std.f32.max(most, p.text.width(row.label, REGULAR, 13.0) + p.text.width(row.amount.text, REGULAR, 13.0) + 12.0) }
+    most
+}
+
+/// What the title, the total and the edges take.
+priv const AROUND: f32 = 91.0
+
+/// How tall the card is when all of it shows.
+pub fn Paper.detail_height<Msg>(mut p: Paper<Msg>, c: Detail, w: f32, is_compact: bool) -> f32 {
+    // Measured by drawing it where nothing shows.
+    p.open(spot(-9999.0, -9999.0, 0.0, 0.0))
+    p.detail_body(0.0, 0.0, w - 26.0, c, is_compact) + AROUND
+}
+
+priv fn kept_in(value: f32, low: f32, high: f32) -> f32 { std.f32.max(low, std.f32.min(value, high)) }
+
+/// Where something `w` by `tall` goes beside `cell` inside `view`: below it, above it or at its side. It only covers the cell when there is too little room.
+pub fn beside(cell: Spot, view: Spot, w: f32, tall: f32) -> Spot {
+    let (left, top, right_at, bottom) = (view.x + 8.0, view.y + 8.0, view.x + view.w - 8.0, view.y + view.h - 8.0)
+    let height = std.f32.min(tall, bottom - top)
+    let (above, below) = (cell.y - 6.0 - top, bottom - cell.y - cell.h - 6.0)
+    let is_right = right_at - cell.x - cell.w - 6.0 >= w
+    let (x, y, room) = (kept_in(cell.x + cell.w - w, left, right_at - w), cell.y + cell.h + 6.0, below)
+    if height > below {
+        if height <= above { y = cell.y - 6.0 - height } else if is_right || cell.x - 6.0 - left >= w {
+            x = if is_right { cell.x + cell.w + 6.0 } else { cell.x - 6.0 - w }
+            y = kept_in(cell.y + cell.h / 2.0 - height / 2.0, top, bottom - height)
+            room = height
+        } else if above > below { y = top; room = above }
+        if height <= above { room = above }
+        if room < std.f32.min(height, 360.0) { y = top; room = bottom - top }
+    }
+    spot(x, y, w, std.f32.min(height, room))
+}
+
+/// Draws the card at a spot. What doesn't fit scrolls under `key`. `tall` is what `detail_height` gave.
+pub fn Paper.detail<Msg>(mut p: Paper<Msg>, view: Spot, at: Spot, c: Detail, tall: f32, is_compact: bool, key: str, mut scrolls: Scrolls, move close: Msg) {
+    let bold = Type { size: 13.0, face: SEMIBOLD, ink: INK }
+    let w = at.w
+    let body = tall - AROUND
+    p.open(view)
+    p.shadow(at, 16.0)
+    p.frame(at, WHITE, LINE, 16.0)
+    p.write(spot(at.x + 13.0, at.y + 13.0, w, 20.0), c.title, bold)
+    p.write(spot(at.x + 13.0, at.y + 13.0, w - 62.0, 20.0), c.side, Type { size: 13.0, ink: GREY, align: .Right })
+    p.icon_button(spot(at.x + w - 37.0, at.y + 9.0, 28.0, 28.0), IconButton { label: c.close_label.clone(), icon: CLOSE.clone() }, move close)
+    let pane = spot(at.x + 13.0, at.y + 41.0, w - 26.0, at.h - AROUND)
+    let scroll = scrolls.area(key, spot(at.x, pane.y, w, pane.h), 0.0, body)
+    p.open(pane.cut(view))
+    let _ = p.detail_body(pane.x, pane.y - scroll.y, pane.w, c, is_compact)
+    // A shade at the bottom says there is more.
+    if body - scroll.y > pane.h + 1.0 { for n in 0..12u64 { p.shade(spot(pane.x, pane.y + pane.h - 12.0 + n.to_f32(), pane.w, 1.0), INK, n.to_f32() * 0.013) } }
+    p.open(view)
+    p.block(spot(at.x + 13.0, at.y + at.h - 42.0, w - 26.0, 1.0), INK, 0.0)
+    p.write(spot(at.x + 13.0, at.y + at.h - 33.0, w, 20.0), c.total_label, bold)
+    p.write(spot(at.x + 13.0, at.y + at.h - 33.0, w - 26.0, 20.0), c.total, Type { align: .Right, ..bold })
+}
