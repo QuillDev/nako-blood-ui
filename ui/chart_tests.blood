@@ -1,0 +1,28 @@
+/// Reading a chart's scale and dragging its points.
+namespace nako.ui
+
+priv fn area(is_single: bool) -> ChartArea { ChartArea { at: spot(0.0, 0.0, 100.0, 100.0), top: 1.0, count: 5, is_single } }
+
+priv fn point(d: ChartDrag, i: u64) -> f64 { if d.points[i] is .Some(value) { value } else { -1.0 } }
+
+test "the scale ends on a round number" {
+    assert axis_top(0.37) == 0.4
+    assert axis_top(730.0) == 1000.0
+    assert axis_top(0.0) == 1.0
+}
+test "a quick drag fills in the points it jumps over" {
+    let .Some(drag) = area(false).grab(0.0, 100.0) else { assert false; return }
+    drag.move_to(100.0, 0.0)
+    assert point(drag, 2) == 0.5
+    assert point(drag, 4) == 1.0
+}
+test "a chart that moves one point at a time leaves the others alone" {
+    let .Some(drag) = area(true).grab(50.0, 50.0) else { assert false; return }
+    drag.move_to(100.0, 0.0)
+    assert point(drag, 2) == 1.0
+    assert drag.points[4] is .None
+}
+test "a drag past the edge stops at the scale's ends" {
+    let (index, value) = area(false).read(500.0, -50.0)
+    assert index == 4 && value == 1.0
+}

@@ -1,0 +1,143 @@
+/// Line charts: a round scale, lines over it, and points that can be dragged.
+namespace nako.ui
+
+priv const SMALL_TOPS: [f64; 3] = [0.002, 0.004, 0.01]
+priv const STEPS_UP: [f64; 5] = [1.0, 2.0, 4.0, 5.0, 10.0]
+
+/// A round number at or over the highest value, whose half also reads well.
+pub fn axis_top(highest: f64) -> f64 {
+    if highest <= 0.0 { return 1.0 }
+    for top in SMALL_TOPS { if top >= highest * 0.999 { return top } }
+    let unit: f64 = 0.01
+    while unit * 10.0 <= highest { unit *= 10.0 }
+    for step in STEPS_UP { if step * unit >= highest * 0.999 { return fifteen_digits(step * unit) } }
+    unit * 10.0
+}
+
+pub fn highest_of(a: [f64], b: [f64]) -> f64 {
+    let highest = 0.0
+    for value in a { highest = std.f64.max(highest, value) }
+    for value in b { highest = std.f64.max(highest, value) }
+    highest
+}
+
+/// A line from 0 at the bottom to `top`, as a path in its spot's own points.
+pub fn line_path(values: [f64], top: f64, w: f32, h: f32) -> str {
+    let out = ""
+    let last = (values.len() - 1).to_f32()
+    for i in 0..values.len() { out.push("${if i == 0 { "M" } else { "L" }}${i.to_f32() / last * w} ${(1.0 - values[i] / top).to_f32() * h}") }
+    out
+}
+
+/// A chart that can be dragged: where it is, the top of its scale, how many points it has, and the lowest a point goes.
+/// `is_single` moves only the point first pressed. Without it, every point passed over follows.
+@derive(Copy)
+pub struct ChartArea { pub at: Spot = Spot {}, pub top: f64 = 1.0, pub count: u64 = 0, pub least: f64 = 0.0, pub is_single: bool = false }
+
+/// Points set so far in a drag. The scale holds still until it ends.
+pub struct ChartDrag { pub index: u64, pub value: f64, pub area: ChartArea, pub points: Vec<Option<f64>> }
+
+/// The nearest point across, and the value at that height.
+pub fn ChartArea.read(c: ChartArea, x: f32, y: f32) -> (u64, f64) {
+    let last = (c.count - 1).to_f32()
+    let across = std.f32.max(0.0, std.f32.min(last, std.f32.round((x - c.at.x) / c.at.w * last)))
+    let height = (1.0 - (y - c.at.y) / c.at.h).to_f64() * c.top
+    (across.to_u64(), std.f64.min(std.f64.max(height, c.least), c.top))
+}
+
+/// Starts a drag. None for a chart with fewer than two points.
+pub fn ChartArea.grab(c: ChartArea, x: f32, y: f32) -> Option<ChartDrag> {
+    if c.count < 2 { return .None }
+    let (index, value) = c.read(x, y)
+    let points = [Option<f64>.None for _ in 0..c.count]
+    points[index] = .Some(value)
+    .Some(ChartDrag { index, value, area: c, points: move points })
+}
+
+/// Follows the pointer. A quick move fills in the points it jumped over.
+pub fn ChartDrag.move_to(mut d: ChartDrag, x: f32, y: f32) {
+    let (index, value) = d.area.read(x, y)
+    if d.area.is_single {
+        let own = d.index
+        d.points[own] = .Some(value)
+    } else {
+        let (from, start) = (d.index, d.value)
+        let steps = if index > from { index - from } else { from - index }
+        if steps == 0 { d.points[index] = .Some(value) }
+        for step in 1..=steps {
+            let share = step.to_f64() / steps.to_f64()
+            let at = if index > from { from + step } else { from - step }
+            d.points[at] = .Some(start + (value - start) * share)
+        }
+        d.index = index
+    }
+    d.value = value
+}
+
+/// A small line with the top of its scale beside it. `before` shows pale behind it when it differs.
+pub struct SmallChart { pub values: Vec<f64>, pub before: Option<Vec<f64>> = .None, pub top: f64 = 1.0, pub top_text: str = "" }
+
+pub fn Paper.small_chart<Msg>(mut p: Paper<Msg>, at: Spot, own: SmallChart) {
+    let label = std.f32.max(32.0, p.text.width(own.top_text, REGULAR, 12.0))
+    let room = spot(at.x, at.y, at.w - label - 8.0, at.h)
+    p.block(spot(room.x, room.y + room.h - 0.5, room.w, 1.0), LINE, 0.0)
+    if own.before is .Some(before) { p.path(room, 1.5, "", line_path(before, own.top, room.w, room.h), PALE) }
+    p.path(room, 1.5, "", line_path(own.values, own.top, room.w, room.h), INK)
+    p.write(spot(at.x + at.w - label, at.y - 1.0, label, 14.0), own.top_text, Type { size: 12.0, ink: GREY, align: .Right })
+}
+
+/// A chart with a scale, dots on its points and names under some of them. `set` marks points that were changed by hand,
+/// `pointed` the one under the pointer, and `mark` a dashed line at a place along it with words beside it.
+pub struct LineChart {
+    pub values: Vec<f64>
+    pub before: Option<Vec<f64>> = .None
+    pub top: f64 = 1.0
+    /// The scale's words from the top down: its top, its middle and its bottom.
+    pub scale: Vec<str> = []
+    pub set: Vec<bool> = []
+    pub pointed: Option<u64> = .None
+    pub ticks: Vec<(u64, str)> = []
+    pub axis: str = ""
+    pub mark: Option<(f32, str)> = .None
+}
+
+/// Draws the lines in `at`. The scale goes in the 44 points before it, and the names in the 44 below.
+pub fn Paper.line_chart<Msg>(mut p: Paper<Msg>, at: Spot, own: LineChart) {
+    let count = own.values.len()
+    let last = (count - 1).to_f32()
+    let small = Type { size: 12.0, ink: GREY }
+    for i in 0..own.scale.len() {
+        let y = at.y + i.to_f32() * at.h / 2.0
+        p.block(spot(at.x, y - 0.5, at.w, 1.0), LINE, 0.0)
+        p.write(spot(at.x - 44.0, y - 8.0, 36.0, 16.0), own.scale[i], Type { align: .Right, ..small })
+    }
+    if own.mark is .Some(mark) {
+        let x = at.x + mark.0 / last * at.w
+        p.path(spot(x, at.y, 1.0, at.h), 1.0, "3 3", "M0 0V${at.h}", 0x808080u32)
+        let w = p.text.width(mark.1, REGULAR, 12.0)
+        p.write(spot(if mark.0 + 1.0 > count.to_f32() / 2.0 { x - w - 6.0 } else { x + 6.0 }, at.y + 4.0, w + 4.0, 16.0), mark.1, small)
+    }
+    if own.before is .Some(before) { p.path(at, 2.0, "", line_path(before, own.top, at.w, at.h), PALE) }
+    p.path(at, 2.0, "", line_path(own.values, own.top, at.w, at.h), INK)
+    for i in 0..count {
+        let is_here = if own.pointed is .Some(one) { one == i } else { false }
+        let is_set = if i < own.set.len() { own.set[i] } else { false }
+        let size: f32 = if is_here { 12.0 } else if is_set { 8.0 } else { 4.0 }
+        let (x, y) = (at.x + i.to_f32() / last * at.w, at.y + (1.0 - own.values[i] / own.top).to_f32() * at.h)
+        p.block(spot(x - size / 2.0, y - size / 2.0, size, size), INK, size / 2.0)
+    }
+    for one in own.ticks { p.write(spot(at.x + one.0.to_f32() / last * at.w - 20.0, at.y + at.h + 6.0, 40.0, 16.0), one.1, Type { align: .Center, ..small }) }
+    p.write(spot(at.x, at.y + at.h + 28.0, at.w, 16.0), own.axis, Type { align: .Center, ..small })
+}
+
+/// Where the value of a point shows, over it and clear of the chart's ends.
+pub fn Paper.chart_tag<Msg>(p: Paper<Msg>, at: Spot, own: LineChart, index: u64, text: str) -> Spot {
+    let w = p.text.width(text, REGULAR, 12.0) + 16.0
+    let x = at.x + std.f32.min(0.95, std.f32.max(0.05, index.to_f32() / (own.values.len() - 1).to_f32())) * at.w
+    spot(x - w / 2.0, at.y + (1.0 - own.values[index] / own.top).to_f32() * at.h - 32.0, w, 20.0)
+}
+/// Draws a value in a dark pill.
+pub fn Paper.tag<Msg>(mut p: Paper<Msg>, at: Spot, text: str) {
+    p.block(at, INK, 10.0)
+    p.write(at, text, Type { size: 12.0, ink: WHITE, align: .Center })
+}
