@@ -1,3 +1,4 @@
+import { app } from './app.js'
 import { EV, A11Y_ACT, ROLE, A11Y_FLAG, CTRL_OVERLAY, EDIT_OP, STRIDE } from './abi.js'
 import { bindEditor } from './editor.js'
 import { openWindow } from './window.js'
@@ -858,7 +859,7 @@ export async function start(opts = {}) {
     failRuntime(err, true)
   }
   const [wasmRes, renRes] = await Promise.allSettled([
-    load('surface.wasm').then(r => r.arrayBuffer()),
+    app.wasm,
     renderer(back, onDeviceLost, overlayBack),
   ])
   let destroyRenderer = renRes.status === 'fulfilled' ? renRes.value[2] : () => {}
@@ -1226,7 +1227,9 @@ export async function start(opts = {}) {
     listen(window, 'blur', () => { releasePointer(); send(ev.cancel) })
     observer = new ResizeObserver(resize)
     observer.observe(surface)
-    listen(window, 'resize', resize)
+    listen(window, 'resize', () => { resize(); send() })
+    listen(window, 'nako-wake', () => send())
+    listen(window, 'nako-cancel', () => { releasePointer(); send(ev.cancel) })
     listen(window, 'pagehide', e => {
       if (e.persisted) return
       teardown()

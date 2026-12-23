@@ -1,0 +1,2 @@
+/// The browser host: keys, clipboard, touch, links and downloads. The files in `js` do the browser's side.
+Package { name: "nako.web", caps: [] }
