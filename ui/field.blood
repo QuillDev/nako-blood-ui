@@ -27,6 +27,7 @@ pub fn Paper.short<Msg>(p: Paper<Msg>, text: str, size: f32, face: u8, w: f32) -
 pub struct NumberField { pub key: str, pub label: str, pub text: str, pub full: str, pub unit: str = "", pub empty: str = "", pub size: f32 = 14.0, pub is_bold: bool = false }
 
 pub fn Paper.number_field<Msg>(mut p: Paper<Msg>, at: Spot, own: NumberField) {
+    if p.is_loading { p.bar(at); return }
     let (is_open, typed, problem) = if p.draft is .Some(draft) { if draft.key == own.key { (true, draft.text.clone(), draft.problem.clone()) } else { (false, "", "") } } else { (false, "", "") }
     let look = Type { size: own.size, face: if own.is_bold { SEMIBOLD } else { REGULAR }, ink: INK, align: .Right }
     let pale = Type { ink: GREY, ..look }
@@ -49,6 +50,7 @@ pub fn Paper.number_field<Msg>(mut p: Paper<Msg>, at: Spot, own: NumberField) {
 pub struct TextField { pub key: str, pub label: str, pub text: str, pub hint: str, pub size: f32 = 14.0, pub has_frame: bool = true }
 
 pub fn Paper.text_field<Msg>(mut p: Paper<Msg>, at: Spot, own: TextField) {
+    if p.is_loading { p.bar(at); return }
     let is_open = if p.draft is .Some(draft) { draft.key == own.key } else { false }
     if own.has_frame { if is_open { p.frame(at, WHITE, PALE, at.h / 2.0) } else { p.block(at, FILL, at.h / 2.0) } }
     let room = if own.has_frame { spot(at.x + 17.0, at.y, at.w - 34.0, at.h) } else { at }
@@ -61,6 +63,7 @@ pub fn Paper.text_field<Msg>(mut p: Paper<Msg>, at: Spot, own: TextField) {
 pub struct Dropdown { pub label: str, pub text: str, pub is_open: bool = false, pub size: f32 = 14.0, pub is_bold: bool = false, pub fill: u32 = 0xf1f1f4u32 }
 
 pub fn Paper.dropdown<Msg>(mut p: Paper<Msg>, at: Spot, own: Dropdown, move msg: Msg) {
+    if p.is_loading { p.bar(at); return }
     if own.is_open { p.frame(at, own.fill, PALE, at.h / 2.0) } else { p.block(at, own.fill, at.h / 2.0) }
     let face = if own.is_bold { SEMIBOLD } else { REGULAR }
     let text = p.short(own.text, own.size, face, at.w - 50.0)

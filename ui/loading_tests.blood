@@ -1,0 +1,19 @@
+/// What shows while something is on its way.
+namespace nako.ui
+
+test "nothing on a loading page can be pressed, typed in or explained" {
+    let p = Paper<u64> { is_loading: true }
+    let at = spot(0.0, 0.0, 100.0, 30.0)
+    p.open(at)
+    p.button(at, Button { label: "Save" }, 1)
+    p.number_field(at, NumberField { key: "k", label: "Amount", text: "5", full: "5" })
+    p.explain(at, "why")
+    assert p.buttons.len() == 0 && p.fields.len() == 0 && p.hints.len() == 0
+}
+test "the words of a loading page are never drawn" {
+    let p = Paper<u64> { is_loading: true }
+    p.open(spot(0.0, 0.0, 100.0, 30.0))
+    p.write(spot(0.0, 0.0, 100.0, 30.0), "Private name", Type {})
+    for one in p.regions[0].words { assert !one.text.contains("Private") }
+    assert p.regions[0].words.len() == 1
+}

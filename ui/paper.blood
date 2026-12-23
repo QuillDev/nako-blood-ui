@@ -43,7 +43,9 @@ pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: ui.TextSiz
     /// Something changes under the pointer, so the window is drawn again as it moves.
     pub follows_pointer: bool = false,
     /// Something covers what is drawn next, so it can't be pressed or typed in.
-    pub is_still: bool = false }
+    pub is_still: bool = false,
+    /// What is drawn next is on its way: words, pictures and controls show as shimmering bars, and nothing can be pressed.
+    pub is_loading: bool = false }
 
 /// Starts a region. What is added next goes in it, and shows only inside it.
 pub fn Paper.open<Msg>(mut p: Paper<Msg>, at: Spot) { p.regions.push(Region { at, blocks: [], words: [], presses: [], entries: [] }) }
@@ -82,10 +84,20 @@ pub fn Paper.holds<Msg>(p: Paper<Msg>, at: Spot) -> bool {
 }
 /// Text on one line, centred in the height of its spot.
 pub fn Paper.write<Msg>(mut p: Paper<Msg>, at: Spot, text: str, look: Type) {
-    if text.len() == 0 || !p.shows(at) { return }
+    if text.len() == 0 { return }
+    if !p.is_loading { p.mark(at, text, look); return }
+    let w = std.f32.min(at.w, p.width(text, look))
+    let h: f32 = if look.size >= 16.0 { 16.0 } else { 12.0 }
+    let x = match look.align { .Right => at.x + at.w - w, .Center => at.x + (at.w - w) / 2.0, _ => at.x }
+    p.bar(spot(x, at.y + (at.h - h) / 2.0, w, h))
+}
+priv fn Paper.mark<Msg>(mut p: Paper<Msg>, at: Spot, text: str, look: Type) {
+    if !p.shows(at) { return }
     let i = p.now()
     p.regions[i].words.push(Words { at, text: text.clone(), look })
 }
+/// A shimmering bar where something is still loading.
+pub fn Paper.bar<Msg>(mut p: Paper<Msg>, at: Spot) { p.mark(at, "\u{e003}${std.f32.min(at.h / 2.0, 14.0)}", Type {}) }
 /// Text over as many lines as it needs. Returns its height.
 pub fn Paper.paragraph<Msg>(mut p: Paper<Msg>, x: f32, y: f32, w: f32, text: str, look: Type, leading: f32) -> f32 {
     let lines = p.text.lines(text, look.face, look.size, w)
@@ -99,13 +111,13 @@ pub fn Paper.paragraph<Msg>(mut p: Paper<Msg>, x: f32, y: f32, w: f32, text: str
 pub fn Paper.width<Msg>(p: Paper<Msg>, text: str, look: Type) -> f32 { p.text.width(text, look.face, look.size) }
 
 /// A picture: addresses to try in order, then letters for when none loads.
-pub fn Paper.picture<Msg>(mut p: Paper<Msg>, at: Spot, sources: str, letters: str) { p.write(at, "\u{e000}${sources}|${letters}", Type { size: at.h * 0.5, ink: GREY }) }
-pub fn Paper.path<Msg>(mut p: Paper<Msg>, at: Spot, width: f32, dash: str, path: str, ink: u32) { p.write(at, "\u{e001}${width}|${dash}|${path}", Type { ink }) }
-pub fn Paper.icon<Msg>(mut p: Paper<Msg>, at: Spot, path: str, ink: u32) { p.write(at, "\u{e002}${path}", Type { ink }) }
+pub fn Paper.picture<Msg>(mut p: Paper<Msg>, at: Spot, sources: str, letters: str) { if p.is_loading { p.bar(at); return }; p.mark(at, "\u{e000}${sources}|${letters}", Type { size: at.h * 0.5, ink: GREY }) }
+pub fn Paper.path<Msg>(mut p: Paper<Msg>, at: Spot, width: f32, dash: str, path: str, ink: u32) { if p.is_loading { return }; p.mark(at, "\u{e001}${width}|${dash}|${path}", Type { ink }) }
+pub fn Paper.icon<Msg>(mut p: Paper<Msg>, at: Spot, path: str, ink: u32) { if p.is_loading { return }; p.mark(at, "\u{e002}${path}", Type { ink }) }
 
 /// Something to press, over what is drawn there. `over` tints it under the pointer.
 pub fn Paper.press<Msg>(mut p: Paper<Msg>, at: Spot, label: str, radius: f32, is_on: bool, over: Option<u32>, move msg: Msg) {
-    if p.is_still { return }
+    if p.is_still || p.is_loading { return }
     p.buttons.push(at)
     if !p.shows(at) { return }
     let i = p.now()
@@ -113,7 +125,7 @@ pub fn Paper.press<Msg>(mut p: Paper<Msg>, at: Spot, label: str, radius: f32, is
 }
 /// A field to type in. `full` is the text it opens with.
 pub fn Paper.entry<Msg>(mut p: Paper<Msg>, at: Spot, key: str, label: str, text: str, full: str, look: Type) {
-    if !p.shows(at) { return }
+    if p.is_loading || !p.shows(at) { return }
     p.fields.push(Shown { key: key.clone(), label: label.clone(), full: full.clone(), at })
     let i = p.now()
     p.regions[i].entries.push(Entry { at, key: key.clone(), label: label.clone(), text: text.clone(), look })
@@ -171,7 +183,7 @@ pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (st
 
 /// Says what is at a spot once the pointer rests there. Only the part its region shows counts.
 pub fn Paper.explain<Msg>(mut p: Paper<Msg>, at: Spot, text: str) {
-    if p.is_still || p.is_touch || text.len() == 0 { return }
+    if p.is_still || p.is_loading || p.is_touch || text.len() == 0 { return }
     let own = at.cut(p.regions[p.now()].at)
     if own.w > 0.0 && own.h > 0.0 { p.hints.push(Note { at: own, text: text.clone() }) }
 }

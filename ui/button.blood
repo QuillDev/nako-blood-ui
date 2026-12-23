@@ -14,6 +14,7 @@ pub fn Paper.button<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, move msg: Msg
 
 /// A button whose words don't say enough on their own. A screen reader says `name`.
 pub fn Paper.button_named<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, name: str, move msg: Msg) {
+    if p.is_loading { p.bar(at); return }
     let is_main = own.kind is .Main
     p.block(at, if is_main { INK } else { FILL }, at.h / 2.0)
     p.write(at, own.label, Type { size: own.size, face: own.face, ink: if is_main { WHITE } else { INK }, align: .Center })
@@ -24,6 +25,7 @@ pub fn Paper.button_named<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, name: s
 pub struct IconButton { pub label: str, pub icon: str, pub size: f32 = 16.0 }
 
 pub fn Paper.icon_button<Msg>(mut p: Paper<Msg>, at: Spot, own: IconButton, move msg: Msg) {
+    if p.is_loading { p.bar(at); return }
     p.icon(at.middle(own.size, own.size), own.icon, INK)
     p.press(at, own.label, at.w / 2.0, false, .Some(INK), move msg)
 }
