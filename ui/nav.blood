@@ -1,0 +1,50 @@
+/// Picking one of a few things that are always in view.
+namespace nako.ui
+
+/// A row of a side nav or a tab. `is_strong` fills the picked one black, and otherwise it is grey with bold words.
+pub struct NavItem { pub label: str, pub is_on: bool = false, pub is_strong: bool = true, pub size: f32 = 14.0, pub pad: f32 = 16.0, pub picture: Option<Picture> = .None, pub icon: str = "" }
+
+pub fn Paper.nav_item<Msg>(mut p: Paper<Msg>, at: Spot, own: NavItem, move msg: Msg) {
+    let radius = at.h / 2.0
+    if own.is_on { p.block(at, if own.is_strong { INK } else { FILL }, radius) }
+    let x = at.x + own.pad
+    if own.picture is .Some(one) {
+        let edge = (at.h - one.size) / 2.0
+        p.picture(spot(at.x + edge, at.y + edge, one.size, one.size), one.sources, one.letters)
+        x = at.x + edge + one.size + 8.0
+    } else if own.icon.len() > 0 {
+        let edge = (at.h - 16.0) / 2.0
+        p.icon(spot(at.x + edge, at.y + edge, 16.0, 16.0), own.icon, INK)
+        x = at.x + edge + 28.0
+    }
+    let is_white = own.is_on && own.is_strong
+    let face = if own.is_strong { MEDIUM } else if own.is_on { SEMIBOLD } else { REGULAR }
+    p.write(spot(x, at.y, at.x + at.w - x, at.h), own.label, Type { size: own.size, face, ink: if is_white { WHITE } else { INK } })
+    p.press(at, own.label, radius, own.is_on, if is_white { Option<u32>.None } else { .Some(INK) }, move msg)
+}
+
+/// A few words side by side, one of them picked, such as Yes and No. A screen reader says `label` before each.
+pub struct Segments { pub label: str, pub words: Vec<str>, pub picked: u64 }
+
+/// `messages` has one for each word.
+pub fn Paper.segments<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, own: Segments, messages: [Msg]) {
+    if p.is_loading { p.bar(at); return }
+    p.block(at, FILL, at.h / 2.0)
+    let w = (at.w - 6.0) / own.words.len().to_f32()
+    for i in 0..own.words.len() {
+        let is_on = i == own.picked
+        let one = spot(at.x + 3.0 + i.to_f32() * w, at.y + 3.0, w, at.h - 6.0)
+        if is_on { p.block(one, INK, one.h / 2.0) }
+        p.write(one, own.words[i], Type { size: 14.0, ink: if is_on { WHITE } else { GREY }, align: .Center })
+        p.press(one, "${own.label}: ${own.words[i]}", one.h / 2.0, is_on, .None, messages[i].clone())
+    }
+}
+
+/// Underlined words that do something. Returns their width.
+pub fn Paper.link<Msg>(mut p: Paper<Msg>, x: f32, y: f32, text: str, move msg: Msg) -> f32 {
+    let w = p.text.width(text, MEDIUM, 12.0)
+    p.write(spot(x, y, w + 4.0, 16.0), text, Type { size: 12.0, face: MEDIUM })
+    p.block(spot(x, y + 15.0, w, 1.0), INK, 0.0)
+    p.press(spot(x, y, w, 16.0), text, 2.0, false, .None, move msg)
+    w
+}

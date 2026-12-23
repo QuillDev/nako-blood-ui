@@ -1,0 +1,74 @@
+/// Panels over the page: a dialog, a drawer from the left, and a list with its search.
+namespace nako.ui
+
+priv const LENS: str = "m21 21-4.34-4.34M19 11a8 8 0 1 1-16 0a8 8 0 0 1 16 0"
+
+/// Where a dialog this size goes: in the middle, and never off the top.
+pub fn dialog_spot(window: Spot, w: f32, h: f32) -> Spot { spot((window.w - w) / 2.0, std.f32.max(8.0, (window.h - h) / 2.0), w, h) }
+
+/// A dialog's buttons, ending at `right_at`. Each comes with what it does.
+pub fn Paper.answers<Msg: std.Clone>(mut p: Paper<Msg>, right_at: f32, y: f32, h: f32, all: [(Button, Msg)]) {
+    let used = 0.0f32
+    for one in all { used += p.button_width(one.0, 16.0) + 8.0 }
+    let row = Row { at: spot(right_at - used + 8.0, y, used, h) }
+    for one in all { let own = row.next(p.button_width(one.0, 16.0)); p.button(own, one.0, one.1.clone()) }
+}
+
+/// A panel from the left edge. Draw what it holds next.
+pub fn Paper.drawer<Msg>(mut p: Paper<Msg>, at: Spot) {
+    p.open(at)
+    p.block(spot(at.x - 30.0, at.y, at.w + 30.0, at.h), WHITE, 30.0)
+}
+
+/// Figures about what is selected, in a dark pill at the window's bottom right.
+pub fn Paper.status<Msg>(mut p: Paper<Msg>, window: Spot, words: [str]) {
+    if words.len() == 0 { return }
+    let look = Type { size: 12.0, ink: WHITE }
+    let w = 12.0f32
+    for one in words { w += p.width(one, look) + 16.0 }
+    let at = spot(window.w - 12.0 - w, window.h - 40.0, w, 28.0)
+    p.open(window)
+    p.block(at, INK, 14.0)
+    let row = Row { at: spot(at.x + 14.0, at.y, w, 28.0), gap: 16.0 }
+    for one in words { let own = row.next(p.width(one, look)); p.write(spot(own.x, own.y, own.w + 4.0, own.h), one, look) }
+}
+
+/// A list with an optional search over it and an optional last row that stays while the rest scrolls.
+pub struct ListPanel<Msg> { pub search: Option<TextField> = .None, pub search_h: f32 = 36.0, pub foot: Option<Choice<Msg>> = .None }
+pub fn ListPanel.head<Msg>(l: ListPanel<Msg>) -> f32 { if l.search is .Some(_) { l.search_h + 1.0 } else { 0.0 } }
+pub fn ListPanel.foot_h<Msg>(l: ListPanel<Msg>, row_h: f32) -> f32 { if l.foot is .Some(_) { row_h + 9.0 } else { 0.0 } }
+
+/// Where a panel goes under or over what opened it. `around` is what its search and last row take.
+pub fn drop_spot(from: Spot, window: Spot, w: f32, rows: f32, around: f32, foot: f32) -> Spot {
+    let (above, below) = (from.y - 14.0, window.h - from.y - from.h - 14.0)
+    let list = std.f32.min(rows, std.f32.min(window.h * 0.46, 320.0) - foot)
+    let room = std.f32.max(above, below)
+    if list + around > room { list = std.f32.max(80.0, room - around) }
+    let h = list + around
+    let x = std.f32.max(8.0, std.f32.min(from.x, window.w - w - 8.0))
+    spot(x, if h <= below || below >= above { from.y + from.h + 6.0 } else { from.y - 6.0 - h }, w, h)
+}
+
+/// Draws the panel. Its rows scroll under `key`.
+pub fn Paper.list_panel<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, at: Spot, own: ListPanel<Msg>, key: str, rows: [Choice<Msg>], look: ListLook, mut s: ListState, mut scrolls: Scrolls) {
+    p.raised(window, at, 16.0)
+    p.open(at)
+    let head = own.head()
+    if own.search is .Some(field) {
+        p.icon(spot(at.x + 13.0, at.y + (own.search_h - 16.0) / 2.0, 16.0, 16.0), LENS, PALE)
+        p.text_field(spot(at.x + 37.0, at.y, at.w - 50.0, own.search_h), field)
+        p.block(spot(at.x, at.y + own.search_h, at.w, 1.0), LINE, 0.0)
+    }
+    let list = at.h - head - own.foot_h(look.row_h)
+    p.list(spot(at.x + 1.0, at.y + head, at.w - 2.0, list), key, rows, look, mut s, mut scrolls)
+    if own.foot is .Some(foot) {
+        p.open(at)
+        let y = at.y + head + list
+        p.block(spot(at.x, y, at.w, 1.0), LINE, 0.0)
+        let one = spot(at.x + 5.0, y + 5.0, at.w - 10.0, look.row_h)
+        if s.active == rows.len() { p.block(one, FILL, 11.0) }
+        p.icon(spot(one.x + 10.0, one.y + (look.row_h - 16.0) / 2.0, 16.0, 16.0), foot.icon, INK)
+        p.write(spot(one.x + 34.0, one.y, one.w, look.row_h), foot.label, Type { size: 14.0, face: MEDIUM })
+        p.press(one, foot.label, 11.0, false, .Some(INK), foot.msg.clone())
+    }
+}

@@ -2,7 +2,7 @@
 namespace nako.ui
 
 @derive(Copy, Eq)
-pub enum ButtonKind { Quiet, Main }
+pub enum ButtonKind { Quiet, Main, Plain }
 
 /// `label` is what it shows and what a screen reader says.
 pub struct Button { pub label: str, pub kind: ButtonKind = .Quiet, pub size: f32 = 14.0, pub face: u8 = 1u8 }
@@ -16,7 +16,7 @@ pub fn Paper.button<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, move msg: Msg
 pub fn Paper.button_named<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, name: str, move msg: Msg) {
     if p.is_loading { p.bar(at); return }
     let is_main = own.kind is .Main
-    p.block(at, if is_main { INK } else { FILL }, at.h / 2.0)
+    if !(own.kind is .Plain) { p.block(at, if is_main { INK } else { FILL }, at.h / 2.0) }
     p.write(at, own.label, Type { size: own.size, face: own.face, ink: if is_main { WHITE } else { INK }, align: .Center })
     p.press(at, if name.len() > 0 { name } else { own.label }, at.h / 2.0, false, if is_main { Option<u32>.None } else { .Some(INK) }, move msg)
 }

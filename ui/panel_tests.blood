@@ -1,0 +1,12 @@
+/// Where panels open.
+namespace nako.ui
+
+test "a list near the bottom opens upward" {
+    let from = spot(20.0, 700.0, 200.0, 30.0)
+    let at = drop_spot(from, spot(0.0, 0.0, 1000.0, 800.0), 240.0, 300.0, 37.0, 0.0)
+    assert at.y + at.h == 694.0
+}
+test "a list near the right edge stays inside the window" {
+    let at = drop_spot(spot(900.0, 20.0, 90.0, 30.0), spot(0.0, 0.0, 1000.0, 800.0), 384.0, 100.0, 0.0, 0.0)
+    assert at.x + at.w == 992.0
+}
