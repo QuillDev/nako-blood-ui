@@ -1,0 +1,98 @@
+/// Reads the paths icons and lines are written in, for targets that draw them with the kit's strokes.
+namespace nako.ui
+
+@derive(Copy)
+pub struct Segment { pub x0: f32, pub y0: f32, pub x1: f32, pub y1: f32 }
+
+priv struct PathReader { text: str, at: u64 }
+priv fn is_digit(b: u8) -> bool { b >= 48u8 && b <= 57u8 }
+priv fn PathReader.skip(mut r: PathReader) { while r.at < r.text.len() && (r.text.byte(r.at) == 32u8 || r.text.byte(r.at) == 44u8) { r.at += 1 } }
+priv fn PathReader.has_number(mut r: PathReader) -> bool {
+    r.skip()
+    if r.at >= r.text.len() { return false }
+    let b = r.text.byte(r.at)
+    is_digit(b) || b == 45u8 || b == 46u8
+}
+/// Numbers can touch: a second dot or a minus starts the next one.
+priv fn PathReader.number(mut r: PathReader) -> f32 {
+    r.skip()
+    let (from, has_dot) = (r.at, false)
+    while r.at < r.text.len() {
+        let b = r.text.byte(r.at)
+        if b == 45u8 && r.at == from { r.at += 1; continue }
+        if b == 46u8 && !has_dot { has_dot = true; r.at += 1; continue }
+        if !is_digit(b) { break }
+        r.at += 1
+    }
+    let own = r.text[from..r.at].clone()
+    let value: f64 = try { std.num.parse_f64(own)? } catch { std.Malformed { .. } => 0.0 }
+    value.to_f32()
+}
+/// An arc's flags are single digits, often with nothing after them.
+priv fn PathReader.flag(mut r: PathReader) -> bool {
+    r.skip()
+    if r.at >= r.text.len() { return false }
+    r.at += 1
+    r.text.byte(r.at - 1) == 49u8
+}
+
+/// A path as straight pieces. Knows M, L, H, V, A and Z, in both cases. Arcs are parts of circles.
+pub fn path_segments(path: str) -> Vec<Segment> {
+    let out: Vec<Segment> = []
+    let r = PathReader { text: path.clone(), at: 0 }
+    let (x, y, start_x, start_y, command) = (0.0f32, 0.0f32, 0.0f32, 0.0f32, 0u8)
+    while true {
+        if !r.has_number() {
+            if r.at >= path.len() { break }
+            command = path.byte(r.at)
+            r.at += 1
+            if command == 90u8 || command == 122u8 { out.push(Segment { x0: x, y0: y, x1: start_x, y1: start_y }); x = start_x; y = start_y }
+            continue
+        }
+        let is_relative = command >= 97u8
+        let (from_x, from_y) = if is_relative { (x, y) } else { (0.0f32, 0.0f32) }
+        let kind = if is_relative { command - 32u8 } else { command }
+        if kind == 72u8 { let to = from_x + r.number(); out.push(Segment { x0: x, y0: y, x1: to, y1: y }); x = to } else if kind == 86u8 { let to = from_y + r.number(); out.push(Segment { x0: x, y0: y, x1: x, y1: to }); y = to } else if kind == 65u8 {
+            let radius = r.number()
+            let _ = r.number()
+            let _ = r.number()
+            let (is_large, is_sweep) = (r.flag(), r.flag())
+            let to_x = from_x + r.number()
+            let to_y = from_y + r.number()
+            add_arc(mut out, x, y, to_x, to_y, radius, is_large, is_sweep)
+            x = to_x
+            y = to_y
+        } else {
+            let to_x = from_x + r.number()
+            let to_y = from_y + r.number()
+            if kind == 77u8 { start_x = to_x; start_y = to_y; command = if is_relative { 108u8 } else { 76u8 } } else { out.push(Segment { x0: x, y0: y, x1: to_x, y1: to_y }) }
+            x = to_x
+            y = to_y
+        }
+    }
+    out
+}
+
+priv fn add_arc(mut out: Vec<Segment>, x0: f32, y0: f32, x1: f32, y1: f32, radius: f32, is_large: bool, is_sweep: bool) {
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let far = std.f32.sqrt(dx * dx + dy * dy)
+    if far == 0.0 { return }
+    let r = std.f32.max(radius, far / 2.0)
+    // The centre sits off the middle of the chord, on the side the flags pick.
+    let off = std.f32.sqrt(std.f32.max(0.0, r * r - far * far / 4.0)) * (if is_large == is_sweep { -1.0 } else { 1.0 })
+    let (cx, cy) = ((x0 + x1) / 2.0 - off * dy / far, (y0 + y1) / 2.0 + off * dx / far)
+    let tau: f32 = 6.2831855
+    let from = std.f32.atan2(y0 - cy, x0 - cx)
+    let turn = std.f32.atan2(y1 - cy, x1 - cx) - from
+    if is_sweep && turn < 0.0 { turn += tau }
+    if !is_sweep && turn > 0.0 { turn -= tau }
+    let steps = std.num.max(4, std.f32.ceil(std.f32.abs(turn) * 6.0).to_u64())
+    let (px, py) = (x0, y0)
+    for i in 1..=steps {
+        let a = from + turn * i.to_f32() / steps.to_f32()
+        let (nx, ny) = if i == steps { (x1, y1) } else { (cx + r * std.f32.cos(a), cy + r * std.f32.sin(a)) }
+        out.push(Segment { x0: px, y0: py, x1: nx, y1: ny })
+        px = nx
+        py = ny
+    }
+}
