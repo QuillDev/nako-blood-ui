@@ -1,0 +1,18 @@
+/// Where rows and flows put things.
+namespace nako.ui
+
+test "spots from both ends of a row leave the middle" {
+    let row = Row { at: spot(10.0, 0.0, 100.0, 20.0), gap: 5.0 }
+    let _ = row.next(20.0)
+    let end = row.last(30.0)
+    assert end.x == 80.0
+    let middle = row.rest()
+    assert middle.x == 35.0 && middle.w == 40.0
+}
+test "what doesn't fit in a flow starts a line under the tallest part" {
+    let flow = Flow { at: spot(0.0, 0.0, 100.0, 0.0), gap: 10.0, line_gap: 4.0 }
+    let _ = flow.next(60.0)
+    flow.took(30.0)
+    let next = flow.next(50.0)
+    assert next.x == 0.0 && next.y == 34.0
+}

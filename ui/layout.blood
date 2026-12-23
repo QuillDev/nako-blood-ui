@@ -9,6 +9,15 @@ pub fn Row.next(mut r: Row, w: f32) -> Spot {
     r.used += w + r.gap
     own
 }
+/// Takes a spot from the right end instead.
+pub fn Row.last(mut r: Row, w: f32) -> Spot {
+    let own = spot(r.at.x + r.at.w - w, r.at.y, w, r.at.h)
+    r.at.w -= w + r.gap
+    own
+}
+/// Where the next spot starts, for something whose width is known once it is drawn.
+pub fn Row.x(r: Row) -> f32 { r.at.x + r.used }
+pub fn Row.skip(mut r: Row, w: f32) { r.used += w }
 /// What is left of the row.
 pub fn Row.rest(r: Row) -> Spot { spot(r.at.x + r.used, r.at.y, std.f32.max(0.0, r.at.w - r.used), r.at.h) }
 
@@ -23,8 +32,23 @@ pub fn Column.next(mut c: Column, h: f32) -> Spot {
 /// Where the next spot starts, for something whose height is known once it is drawn. `next` then takes that height.
 pub fn Column.y(c: Column) -> f32 { c.at.y + c.used }
 pub fn Column.skip(mut c: Column, h: f32) { c.used += h }
+/// What is left of the column.
+pub fn Column.rest(c: Column) -> Spot { spot(c.at.x, c.at.y + c.used, c.at.w, std.f32.max(0.0, c.at.h - c.used)) }
 /// How tall what it holds is, without the gap after the last.
 pub fn Column.height(c: Column) -> f32 { std.f32.max(0.0, c.used - c.gap) }
 
 /// A spot this size in the middle of another.
 pub fn Spot.middle(s: Spot, w: f32, h: f32) -> Spot { spot(s.x + (s.w - w) / 2.0, s.y + (s.h - h) / 2.0, w, h) }
+
+/// Goes from left to right, and on to a new line when something doesn't fit. Say how tall each part turned out with `took`.
+@derive(Copy)
+pub struct Flow { pub at: Spot, pub gap: f32 = 40.0, pub line_gap: f32 = 24.0, pub used: f32 = 0.0, pub tall: f32 = 0.0, pub down: f32 = 0.0 }
+/// A spot at least `w` wide. It reaches to the right edge, for a part that can use the room.
+pub fn Flow.next(mut f: Flow, w: f32) -> Spot {
+    if f.used > 0.0 && f.used + w > f.at.w { f.down += f.tall + f.line_gap; f.used = 0.0; f.tall = 0.0 }
+    let own = spot(f.at.x + f.used, f.at.y + f.down, f.at.w - f.used, 0.0)
+    f.used += w + f.gap
+    own
+}
+pub fn Flow.took(mut f: Flow, h: f32) { f.tall = std.f32.max(f.tall, h) }
+pub fn Flow.height(f: Flow) -> f32 { f.down + f.tall }
