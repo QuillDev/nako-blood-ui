@@ -1,0 +1,16 @@
+/// Text sizes from the window system's own fonts.
+namespace nako.desktop
+
+/// Measures every printable ASCII character once for each face, large, where rounding doesn't show.
+pub fn text_sizes() -> ui.TextSizes needs { ui.WindowHost } {
+    let sh = ui.Window.open(64.0, 64.0, "", .Dark, ui.SurfaceMode.Headless)
+    let widths: Vec<f32> = []
+    for face in 0..4u64 {
+        for code in 32..127u64 {
+            let one = std.text.from_utf8([code.to_u8()]) ?? " "
+            widths.push(sh.measure_text(one, 100.0, face.to_u8(), "") / 100.0)
+        }
+    }
+    sh.close()
+    ui.TextSizes { widths: move widths }
+}

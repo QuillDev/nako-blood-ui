@@ -1,0 +1,2 @@
+/// The desktop host: what a native window has to supply to the components.
+Package { name: "nako.desktop", caps: [], deps: [Dep { name: "ui", allow_ffi: true }] }

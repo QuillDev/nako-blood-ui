@@ -1,0 +1,13 @@
+/// The gallery in a native window.
+Package {
+    name: "gallery.desktop"
+    entry: "gallery.desktop.main"
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "nako.ui", allow_ffi: true }
+        Dep { name: "nako.desktop", allow_ffi: true }
+        Dep { name: "gallery", allow_ffi: true }
+    ]
+}

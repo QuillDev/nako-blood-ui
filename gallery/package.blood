@@ -1,0 +1,2 @@
+/// Every component in its main states, with made-up data. It knows nothing about the target it runs on.
+Package { name: "gallery", caps: [], deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "nako.ui", allow_ffi: true }] }

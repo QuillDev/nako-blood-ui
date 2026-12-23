@@ -157,7 +157,7 @@ priv fn paint_mark<Msg>(mut v: ui.View<Msg>, own: Spot, w: Words) {
         let parts = w.text.split("|")
         let letters = parts[parts.len() - 1].clone()
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(at.x, at.y, at.w, at.h), fill: color(WHITE, 1.0), radius: std.f32.min(at.w, at.h) / 2.0, border_w: 1.0, border_color: color(LINE, 1.0) })
-        let _ = v.paint_text(letters, ui.PaintText { at: ui.Rect.new(at.x, at.y, at.w, at.h), color: color(GREY, 1.0), font: ui.Font.aligned(if letters.len() > 1 { 9.0 } else { 12.0 }, SEMIBOLD, .Center) })
+        let _ = v.paint_text(letters, ui.PaintText { at: ui.Rect.new(at.x, at.y + at.h / 2.0 - 8.0, at.w, 16.0), color: color(GREY, 1.0), font: ui.Font.aligned(if letters.len() > 1 { 9.0 } else { 12.0 }, SEMIBOLD, .Center) })
     }
 }
 
@@ -170,7 +170,7 @@ priv fn stroke_mark<Msg>(mut v: ui.View<Msg>, i: u64, own: Spot, w: Words) {
     let width: f64 = if is_icon { 2.0 } else { try { std.num.parse_f64(parts[0])? } catch { std.Malformed { .. } => 1.0 } }
     // "6 4" is a dash and a gap. Lines this short have no room for one.
     let is_dashed = !is_icon && parts[1].len() > 0 && !parts[1].starts_with("9999")
-    let style = ui.canvas.StrokeStyle { width: width.to_f32() * scale, ink: color(w.look.ink, 1.0), caps: if is_dashed { 0u32 } else { ui.CAP_ROUND }, dash_period: if is_dashed { 8.0 } else { 0.0 }, dash_duty: if is_dashed { 0.6 } else { 1.0 } }
+    let style = ui.canvas.StrokeStyle { width: width.to_f32() * scale, ink: color(w.look.ink, 1.0), caps: if is_dashed { ui.CAP_DASH } else { ui.CAP_ROUND }, dash_period: if is_dashed { 8.0 } else { 0.0 }, dash_duty: if is_dashed { 0.6 } else { 1.0 } }
     v.col_at("mark", i, place(own, w.at)) { mut v =>
         v.canvas_static("strokes", ui.Size { w: std.f32.max(1.0, w.at.w), h: std.f32.max(1.0, w.at.h) }) { mut c =>
             for one in segments { c.line(ui.canvas.Pt.new(one.x0 * scale, one.y0 * scale), ui.canvas.Pt.new(one.x1 * scale, one.y1 * scale), style) }
@@ -194,8 +194,10 @@ pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (st
                     }
                     for w in one.words {
                         if !p.has_host_marks && mark_kind(w.text) > 0u8 { paint_mark(mut v, one.at, w); continue }
+                        // The kit's own text wraps in a box much taller than one line, so it gets a line's height in the middle.
+                        let line = if p.has_host_marks { w.at.h } else { std.f32.min(w.at.h, w.look.size * 1.5) }
                         let _ = v.paint_text(w.text, ui.PaintText {
-                            at: ui.Rect.new(w.at.x - one.at.x, w.at.y - one.at.y, w.at.w, w.at.h), color: color(w.look.ink, 1.0), font: ui.Font.aligned(w.look.size, w.look.face, w.look.align),
+                            at: ui.Rect.new(w.at.x - one.at.x, w.at.y - one.at.y + (w.at.h - line) / 2.0, w.at.w, line), color: color(w.look.ink, 1.0), font: ui.Font.aligned(w.look.size, w.look.face, w.look.align),
                         })
                     }
                     if !p.has_host_marks { for i in 0..one.words.len() { if mark_kind(one.words[i].text) == 2u8 { stroke_mark(mut v, i, one.at, one.words[i]) } } }

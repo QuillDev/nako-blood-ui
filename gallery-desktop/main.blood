@@ -1,0 +1,13 @@
+/// The gallery in a native window. The pages are the same ones the browser shows.
+namespace gallery.desktop
+
+fn draw(g: gallery.Gallery, mut v: ui.View<gallery.Msg>) {
+    g.paper.show(mut v, { (key: str, text: str) -> gallery.Msg => gallery.Msg.Typed { key: key.clone(), text: text.clone() } })
+}
+fn on(mut g: gallery.Gallery, move msg: gallery.Msg, mut _cmds: ui.Cmds<gallery.Msg>) { g.on(msg) }
+fn start() -> u8 needs { ui.WindowHost } {
+    let g = gallery.Gallery { text: nako.desktop.text_sizes() }
+    g.compose()
+    ui.app.run("Nako Blood UI gallery", g.window.w, g.window.h, move g, draw, on)
+}
+pub fn main() -> u8 { provide { ui.WindowHost } { start() } }
