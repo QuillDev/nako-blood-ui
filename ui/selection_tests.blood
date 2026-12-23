@@ -1,0 +1,23 @@
+/// Copying and pasting blocks of cells.
+namespace nako.ui
+
+test "a quoted cell keeps its tab, line break and quotes" {
+    let rows = from_clipboard("a\t\"b\tc\"\r\n\"say \"\"hi\"\"\"\td\r\n")
+    assert rows.len() == 2
+    assert rows[0][1] == "b\tc"
+    assert rows[1][0] == "say \"hi\""
+    assert rows[1][1] == "d"
+}
+test "one copied cell fills the whole selection" {
+    let out = lay_block([["7"]], Cells { top: 1, bottom: 2, left: 3, right: 4 })
+    assert out.len() == 4
+    assert out[3].slot == Slot { row: 2, column: 4 }
+    assert out[3].text == "7"
+}
+test "a block that doesn't fit the selection evenly is pasted once" {
+    assert lay_block([["1"], ["2"]], Cells { top: 0, bottom: 2, left: 0, right: 0 }).len() == 2
+}
+test "a selection dragged up and left covers the same cells" {
+    let own = Selection { grid: "g", active: Slot { row: 5, column: 4 }, head: Slot { row: 2, column: 1 }, is_dragging: false, problem: "" }.block()
+    assert own.top == 2 && own.bottom == 5 && own.left == 1 && own.right == 4
+}

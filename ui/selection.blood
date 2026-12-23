@@ -1,0 +1,65 @@
+/// Which cells of a table are selected, and what copying and pasting them means.
+namespace nako.ui
+
+@derive(Copy, Eq)
+pub struct Slot { pub row: u64, pub column: u64 }
+/// `active` is where a selection started and `head` its far end. `problem` says why the last paste did nothing.
+pub struct Selection { pub grid: str, pub active: Slot, pub head: Slot, pub is_dragging: bool, pub problem: str }
+
+/// A block of cells, its last row and column included.
+@derive(Copy)
+pub struct Cells { pub top: u64, pub bottom: u64, pub left: u64, pub right: u64 }
+pub fn Selection.block(s: Selection) -> Cells {
+    Cells { top: std.num.min(s.active.row, s.head.row), bottom: std.num.max(s.active.row, s.head.row), left: std.num.min(s.active.column, s.head.column), right: std.num.max(s.active.column, s.head.column) }
+}
+
+/// Reads what Sheets, Excel or a table here copies: tabs between cells, lines between rows, and quotes around cells that hold either.
+pub fn from_clipboard(text: str) -> Vec<Vec<str>> {
+    let bytes = std.bytes.of_str(text.replace("\r\n", "\n").replace("\r", "\n"))
+    let end = bytes.len()
+    if end > 0 && bytes[end - 1] == 10u8 { end -= 1 }
+    let rows: Vec<Vec<str>> = []
+    let row: Vec<str> = []
+    let i = 0u64
+    while true {
+        let own = std.bytes.Bytes.new()
+        if i < end && bytes[i] == 34u8 {
+            i += 1
+            while i < end {
+                if bytes[i] == 34u8 {
+                    if i + 1 < end && bytes[i + 1] == 34u8 { i += 1 } else { i += 1; break }
+                }
+                own.push_byte(bytes[i])
+                i += 1
+            }
+        }
+        while i < end && bytes[i] != 9u8 && bytes[i] != 10u8 { own.push_byte(bytes[i]); i += 1 }
+        row.push(own.to_str() ?? "")
+        if i >= end { break }
+        if bytes[i] == 10u8 { rows.push(std.mem.replace(mut row, [])) }
+        i += 1
+    }
+    rows.push(move row)
+    rows
+}
+
+pub struct Written { pub slot: Slot, pub text: str }
+
+/// Where each cell of a block goes. It repeats over a selection that is a whole number of blocks each way.
+pub fn lay_block(block: [Vec<str>], b: Cells) -> Vec<Written> {
+    let out: Vec<Written> = []
+    let height = block.len()
+    let width = 0u64
+    for row in block { width = std.num.max(width, row.len()) }
+    if height == 0 || width == 0 { return out }
+    let (rows, columns) = (b.bottom - b.top + 1, b.right - b.left + 1)
+    let repeats = rows % height == 0 && columns % width == 0
+    for down in 0..(if repeats { rows } else { height }) {
+        for across in 0..(if repeats { columns } else { width }) {
+            let from = block[down % height]
+            let text: str = if across % width < from.len() { from[across % width].clone() } else { "" }
+            out.push(Written { slot: Slot { row: b.top + down, column: b.left + across }, text })
+        }
+    }
+    out
+}
