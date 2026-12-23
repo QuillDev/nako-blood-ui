@@ -1,0 +1,155 @@
+/// Draws in window coordinates. A page adds marks to regions, each with its own clipping, and later regions go on top.
+/// Everything reaches the screen through the UI kit: marks as paint on a group, and controls as its buttons and fields.
+namespace nako.ui
+
+pub const INK: u32 = 0x000000u32
+pub const GREY: u32 = 0x6b6b76u32
+pub const PALE: u32 = 0xa1a1aau32
+pub const LINE: u32 = 0xebebebu32
+pub const FILL: u32 = 0xf1f1f4u32
+pub const WHITE: u32 = 0xffffffu32
+pub const RED: u32 = 0xdc2626u32
+
+pub const REGULAR: u8 = 0u8
+pub const MEDIUM: u8 = 1u8
+pub const SEMIBOLD: u8 = 2u8
+
+@derive(Copy)
+pub struct Type { pub size: f32 = 13.0, pub face: u8 = 0u8, pub ink: u32 = 0u32, pub align: ui.TextAlign = .Left }
+
+@derive(Copy)
+struct Block { at: Spot, fill: u32, alpha: f32, radius: f32, border: Option<u32>, line: f32 }
+struct Words { at: Spot, text: str, look: Type }
+struct Press<Msg> { at: Spot, label: str, msg: Msg, radius: f32, is_on: bool, over: Option<u32> }
+struct Entry { at: Spot, key: str, label: str, text: str, look: Type }
+
+pub struct Region<Msg> { pub at: Spot, blocks: Vec<Block>, words: Vec<Words>, presses: Vec<Press<Msg>>, entries: Vec<Entry> }
+
+/// A field that is showing, with the text it opens with.
+pub struct Shown { pub key: str, pub label: str, pub full: str, pub at: Spot }
+
+pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: ui.web.WebText = ui.web.WebText {}, pub fields: Vec<Shown> = [],
+    /// Something covers what is drawn next, so it can't be pressed or typed in.
+    pub is_still: bool = false }
+
+/// Starts a region. What is added next goes in it, and shows only inside it.
+pub fn Paper.open<Msg>(mut p: Paper<Msg>, at: Spot) { p.regions.push(Region { at, blocks: [], words: [], presses: [], entries: [] }) }
+priv fn Paper.now<Msg>(p: Paper<Msg>) -> u64 { p.regions.len() - 1 }
+priv fn Paper.shows<Msg>(p: Paper<Msg>, at: Spot) -> bool { p.regions[p.now()].at.meets(at) }
+
+pub fn Paper.block<Msg>(mut p: Paper<Msg>, at: Spot, fill: u32, radius: f32) {
+    if !p.shows(at) { return }
+    let i = p.now()
+    p.regions[i].blocks.push(Block { at, fill, alpha: 1.0, radius, border: .None, line: 0.0 })
+}
+pub fn Paper.shade<Msg>(mut p: Paper<Msg>, at: Spot, fill: u32, alpha: f32) {
+    if !p.shows(at) { return }
+    let i = p.now()
+    p.regions[i].blocks.push(Block { at, fill, alpha, radius: 0.0, border: .None, line: 0.0 })
+}
+pub fn Paper.shade_round<Msg>(mut p: Paper<Msg>, at: Spot, fill: u32, alpha: f32, radius: f32) {
+    if !p.shows(at) { return }
+    let i = p.now()
+    p.regions[i].blocks.push(Block { at, fill, alpha, radius, border: .None, line: 0.0 })
+}
+pub fn Paper.frame<Msg>(mut p: Paper<Msg>, at: Spot, fill: u32, border: u32, radius: f32) {
+    if !p.shows(at) { return }
+    let i = p.now()
+    p.regions[i].blocks.push(Block { at, fill, alpha: 1.0, radius, border: .Some(border), line: 1.0 })
+}
+pub fn Paper.outline<Msg>(mut p: Paper<Msg>, at: Spot, border: u32, line: f32) {
+    if !p.shows(at) { return }
+    let i = p.now()
+    p.regions[i].blocks.push(Block { at, fill: WHITE, alpha: 0.0, radius: 0.0, border: .Some(border), line })
+}
+/// Whether a spot shows whole, so a field there can't stick out of its region.
+pub fn Paper.holds<Msg>(p: Paper<Msg>, at: Spot) -> bool {
+    let own = p.regions[p.now()].at
+    at.x >= own.x && at.y >= own.y && at.x + at.w <= own.x + own.w && at.y + at.h <= own.y + own.h
+}
+/// Text on one line, centred in the height of its spot.
+pub fn Paper.write<Msg>(mut p: Paper<Msg>, at: Spot, text: str, look: Type) {
+    if text.len() == 0 || !p.shows(at) { return }
+    let i = p.now()
+    p.regions[i].words.push(Words { at, text: text.clone(), look })
+}
+/// Text over as many lines as it needs. Returns its height.
+pub fn Paper.paragraph<Msg>(mut p: Paper<Msg>, x: f32, y: f32, w: f32, text: str, look: Type, leading: f32) -> f32 {
+    let lines = p.text.lines(text, look.face, look.size, w)
+    for i in 0..lines.len() {
+        let (from, to) = lines[i]
+        let own = text[from..to].clone()
+        p.write(spot(x, y + i.to_f32() * leading, w, leading), own, look)
+    }
+    lines.len().to_f32() * leading
+}
+pub fn Paper.width<Msg>(p: Paper<Msg>, text: str, look: Type) -> f32 { p.text.width(text, look.face, look.size) }
+
+/// A picture: addresses to try in order, then letters for when none loads.
+pub fn Paper.picture<Msg>(mut p: Paper<Msg>, at: Spot, sources: str, letters: str) { p.write(at, "\u{e000}${sources}|${letters}", Type { size: at.h * 0.5, ink: GREY }) }
+pub fn Paper.path<Msg>(mut p: Paper<Msg>, at: Spot, width: f32, dash: str, path: str, ink: u32) { p.write(at, "\u{e001}${width}|${dash}|${path}", Type { ink }) }
+pub fn Paper.icon<Msg>(mut p: Paper<Msg>, at: Spot, path: str, ink: u32) { p.write(at, "\u{e002}${path}", Type { ink }) }
+
+/// Something to press, over what is drawn there. `over` tints it under the pointer.
+pub fn Paper.press<Msg>(mut p: Paper<Msg>, at: Spot, label: str, radius: f32, is_on: bool, over: Option<u32>, move msg: Msg) {
+    if !p.shows(at) { return }
+    let i = p.now()
+    p.regions[i].presses.push(Press { at, label: label.clone(), msg: move msg, radius, is_on, over })
+}
+/// A field to type in. `full` is the text it opens with.
+pub fn Paper.entry<Msg>(mut p: Paper<Msg>, at: Spot, key: str, label: str, text: str, full: str, look: Type) {
+    if !p.shows(at) { return }
+    p.fields.push(Shown { key: key.clone(), label: label.clone(), full: full.clone(), at })
+    let i = p.now()
+    p.regions[i].entries.push(Entry { at, key: key.clone(), label: label.clone(), text: text.clone(), look })
+}
+
+priv fn color(rgb: u32, alpha: f32) -> ui.Color { ui.Color.from_rgb(rgb, alpha) }
+
+/// Puts a control at a spot inside its region.
+priv fn place(own: Spot, at: Spot) -> ui.Box {
+    ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.f32.max(0.0, at.x - own.x), top: std.f32.max(0.0, at.y - own.y), right: 0.0, bottom: 0.0 } }
+}
+
+/// Hands every region to the kit, the first at the bottom. `typed` makes the message for a field from its key and its new text.
+pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg) {
+    v.stack("paper", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        for r in 0..p.regions.len() {
+            let one = p.regions[r]
+            let clips = v.style(ui.Style { clip_children: true })
+            v.col_at("place", r, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: one.at.x, top: one.at.y, right: 0.0, bottom: 0.0 } }) { mut v =>
+                v.stack("region", ui.Box { w: .Fixed { pt: one.at.w }, h: .Fixed { pt: one.at.h }, style: clips }) { mut v =>
+                    for b in one.blocks {
+                        let _ = v.paint_rect(ui.PaintRect {
+                            at: ui.Rect.new(b.at.x - one.at.x, b.at.y - one.at.y, b.at.w, b.at.h), fill: color(b.fill, b.alpha), radius: b.radius,
+                            border_w: b.line, border_color: color(b.border ?? 0u32, 1.0),
+                        })
+                    }
+                    for w in one.words {
+                        let _ = v.paint_text(w.text, ui.PaintText {
+                            at: ui.Rect.new(w.at.x - one.at.x, w.at.y - one.at.y, w.at.w, w.at.h), color: color(w.look.ink, 1.0), font: ui.Font.aligned(w.look.size, w.look.face, w.look.align),
+                        })
+                    }
+                    for i in 0..one.presses.len() {
+                        let b = one.presses[i]
+                        let tint: Option<ui.Color> = if b.over is .Some(rgb) { .Some(color(rgb, 0.08)) } else { .Some(ui.Color.clear()) }
+                        let look = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: tint, pressed_bg: tint, color: .Some(ui.Color.clear()), radius: b.radius })
+                        v.col_at("press", i, place(one.at, b.at)) { mut v =>
+                            v.button_box(b.label, b.label, .Fixed { pt: b.at.w }, .Fixed { pt: b.at.h }, look, b.msg.clone())
+                            v.describe(ui.SELECTABLE | (if b.is_on { ui.SELECTED } else { 0u8 }), "")
+                        }
+                    }
+                    for e in one.entries {
+                        let look = v.style(ui.Style {
+                            bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()),
+                            color: .Some(color(e.look.ink, 1.0)), font: ui.Font.aligned(e.look.size, e.look.face, e.look.align), pad: ui.Insets.zero(),
+                        })
+                        let own = v.open_col(e.key, place(one.at, e.at))
+                        v.field("field", e.label, e.text, ui.FieldSpec { w: .Fixed { pt: e.at.w }, h: .Fixed { pt: e.at.h }, style: look }, { move text => typed(e.key, text) })
+                        v.end(move own)
+                    }
+                }
+            }
+        }
+    }
+}
