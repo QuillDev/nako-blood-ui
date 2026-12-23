@@ -180,6 +180,7 @@ priv fn stroke_mark<Msg>(mut v: ui.View<Msg>, i: u64, own: Spot, w: Words) {
 
 /// Hands every region to the kit, the first at the bottom. `typed` makes the message for a field from its key and its new text.
 pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (str, str) -> Msg) {
+    let open_key: str = if p.draft is .Some(draft) { draft.key.clone() } else { "" }
     v.stack("paper", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         for r in 0..p.regions.len() {
             let one = p.regions[r]
@@ -211,12 +212,16 @@ pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (st
                         }
                     }
                     for e in one.entries {
+                        // At rest the component draws the value, so the field's own text only shows while it is typed in.
+                        let ink = if p.has_host_marks || open_key == e.key { color(e.look.ink, 1.0) } else { ui.Color.clear() }
                         let look = v.style(ui.Style {
                             bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()),
-                            color: .Some(color(e.look.ink, 1.0)), font: ui.Font.aligned(e.look.size, e.look.face, e.look.align), pad: ui.Insets.zero(),
+                            color: .Some(ink), font: ui.Font.aligned(e.look.size, e.look.face, e.look.align), pad: ui.Insets.zero(),
                         })
-                        let own = v.open_col(e.key, place(one.at, e.at))
-                        v.field("field", e.label, e.text, ui.FieldSpec { w: .Fixed { pt: e.at.w }, h: .Fixed { pt: e.at.h }, style: look }, { move text => typed(e.key, text) })
+                        // The kit wraps text in a box over 2.2 times its size, so a field stays just under that.
+                        let tall = if p.has_host_marks { e.at.h } else { std.f32.min(e.at.h, e.look.size * 2.1) }
+                        let own = v.open_col(e.key, place(one.at, spot(e.at.x, e.at.y + (e.at.h - tall) / 2.0, e.at.w, tall)))
+                        v.field("field", e.label, e.text, ui.FieldSpec { w: .Fixed { pt: e.at.w }, h: .Fixed { pt: tall }, style: look }, { move text => typed(e.key, text) })
                         v.end(move own)
                     }
                 }

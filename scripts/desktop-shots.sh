@@ -17,4 +17,5 @@ click 541 126; shot 2segment
 click 860 126; shot 3dialog
 click 60 860; shot 4closed
 click 790 216; shot 5list
+click 60 860; click 95 216; xdotool type 7; shot 7typed
 click 60 860; click 452 34; shot 6loading

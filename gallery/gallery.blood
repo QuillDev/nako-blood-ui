@@ -20,6 +20,7 @@ pub struct Gallery {
     pub presses: u64 = 0
     pub picked: u64 = 0
     pub search: str = ""
+    pub typed: Option<nako.ui.Draft> = .None
     pub is_down: bool = true
 }
 
@@ -29,7 +30,7 @@ priv fn press(what: str) -> Msg { Msg.Press { what: what.clone() } }
 
 pub fn Gallery.on(mut g: Gallery, msg: Msg) {
     match msg {
-        Msg.Typed { key, text } => { if key == "search" { g.search = text.clone() } }
+        Msg.Typed { key, text } => { if key == "search" { g.search = text.clone(); g.list.active = 0 } else { g.typed = .Some(nako.ui.Draft { key: key.clone(), label: "", text: text.clone(), was: "", problem: "" }) } }
         Msg.Pick { index } => { g.picked = index; g.over = "" }
         Msg.Sort { .. } => { g.is_down = !g.is_down }
         Msg.Press { what } => match what {
@@ -50,7 +51,7 @@ priv fn Gallery.head(mut g: Gallery, c: nako.ui.Spot, text: str) { g.paper.write
 
 pub fn Gallery.compose(mut g: Gallery) {
     let full = g.window
-    g.paper = nako.ui.Paper<Msg> { text: g.text.clone(), pointer_x: g.pointer_x, pointer_y: g.pointer_y, has_host_marks: g.has_host_marks, is_still: g.over.len() > 0 }
+    g.paper = nako.ui.Paper<Msg> { text: g.text.clone(), pointer_x: g.pointer_x, pointer_y: g.pointer_y, has_host_marks: g.has_host_marks, draft: g.typed.clone(), is_still: g.over.len() > 0 }
     g.scroll.areas = []
     g.paper.open(full)
     g.paper.block(full, nako.ui.WHITE, 0.0)

@@ -1,6 +1,56 @@
 # Nako Blood UI
 
-Components for Blood apps that run in the browser as WebAssembly and draw on a canvas. In progress: nothing is ready to use yet.
+Components for Blood apps, black and white, drawn by the app itself. The same component code runs in a browser and in a native window.
 
-- `ui`: the components
-- `kit`: a copy of Blood's UI kit they draw with, changed as listed in `kit/CHANGES.md`
+- `ui`: the components: buttons, segments, navs, fields, dropdown, searchable list, data grid, line charts, detail card, dialog, drawer, tooltip, scrolling, rows and columns. Each can draw itself while it loads.
+- `web`: the browser host: keys, clipboard, touch, links and downloads
+- `desktop`: what a native window supplies
+- `gallery`, `gallery-desktop`: every component with made-up data
+- `kit`: a copy of Blood's UI kit, changed as listed in `kit/CHANGES.md`
+
+## Targets
+
+| Target | State |
+|---|---|
+| Browser (Wasm) | Used by a real app, tested in Chrome only |
+| Linux window | The gallery runs on X11. Pictures show only their letters, loading bars don't shimmer, and the clipboard, links and downloads aren't connected |
+| macOS, Windows, iOS, Android | Not tested. Their hosts aren't in `kit` yet, and each needs text sizes like `desktop/text.blood` |
+
+## Use it
+
+Built with Blood 0.0.19. Put this in `package.blood` with a full commit hash, then run `blood pkg lock`:
+
+```blood
+deps: [
+    Dep { name: "nako.ui", source: .Git { url: "https://github.com/QuillDev/nako-blood-ui.git", rev: "COMMIT", path: "ui" }, allow_ffi: true }
+    Dep { name: "nako.web", source: .Git { url: "https://github.com/QuillDev/nako-blood-ui.git", rev: "COMMIT", path: "web" } }
+    Dep { name: "ui", source: .Git { url: "https://github.com/QuillDev/nako-blood-ui.git", rev: "COMMIT", path: "kit/ui" }, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    Dep { name: "ui.web", source: .Git { url: "https://github.com/QuillDev/nako-blood-ui.git", rev: "COMMIT", path: "kit/web" }, allow_ffi: true }
+]
+```
+
+An app that only lists `nako.ui` needs grants for the kit instead:
+
+```blood
+grants: [
+    Grant { via: ["nako.ui", "ui"], allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+]
+```
+
+Draw into a `Paper` and hand it to the kit:
+
+```blood
+let row = nako.ui.Row { at: nako.ui.spot(24.0, 24.0, 400.0, 36.0) }
+paper.button(row.next(110.0), nako.ui.Button { label: "Save", kind: .Main }, Msg.Save)
+```
+
+`gallery/gallery.blood` shows every component in use.
+
+## Work on it
+
+`scripts/check.sh` checks and tests everything. The desktop gallery needs clang, wgpu-native, HarfBuzz, FreeType, Fontconfig, Wayland, XCB, xkbcommon and D-Bus:
+
+```sh
+blood build gallery.desktop.main -o build/gallery-desktop
+scripts/desktop-shots.sh   # runs it on a spare X display and saves pictures in build/
+```
