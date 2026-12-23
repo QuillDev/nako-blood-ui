@@ -1,0 +1,26 @@
+/// Buttons: a pill with words, or an icon.
+namespace nako.ui
+
+@derive(Copy, Eq)
+pub enum ButtonKind { Quiet, Main }
+
+/// `label` is what it shows and what a screen reader says.
+pub struct Button { pub label: str, pub kind: ButtonKind = .Quiet, pub size: f32 = 14.0, pub face: u8 = 1u8 }
+
+/// How wide a button is with `pad` on each side of its words.
+pub fn Paper.button_width<Msg>(p: Paper<Msg>, own: Button, pad: f32) -> f32 { p.text.width(own.label, own.face, own.size) + pad * 2.0 }
+
+pub fn Paper.button<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, move msg: Msg) {
+    let is_main = own.kind is .Main
+    p.block(at, if is_main { INK } else { FILL }, at.h / 2.0)
+    p.write(at, own.label, Type { size: own.size, face: own.face, ink: if is_main { WHITE } else { INK }, align: .Center })
+    p.press(at, own.label, at.h / 2.0, false, if is_main { Option<u32>.None } else { .Some(INK) }, move msg)
+}
+
+/// A round button with a 24-point icon path, drawn `size` wide. A screen reader says `label`.
+pub struct IconButton { pub label: str, pub icon: str, pub size: f32 = 16.0 }
+
+pub fn Paper.icon_button<Msg>(mut p: Paper<Msg>, at: Spot, own: IconButton, move msg: Msg) {
+    p.icon(at.middle(own.size, own.size), own.icon, INK)
+    p.press(at, own.label, at.w / 2.0, false, .Some(INK), move msg)
+}

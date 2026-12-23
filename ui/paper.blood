@@ -29,6 +29,8 @@ pub struct Region<Msg> { pub at: Spot, blocks: Vec<Block>, words: Vec<Words>, pr
 pub struct Shown { pub key: str, pub label: str, pub full: str, pub at: Spot }
 
 pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: ui.web.WebText = ui.web.WebText {}, pub fields: Vec<Shown> = [],
+    /// Where everything that can be pressed is.
+    pub buttons: Vec<Spot> = [],
     /// Something covers what is drawn next, so it can't be pressed or typed in.
     pub is_still: bool = false }
 
@@ -92,6 +94,8 @@ pub fn Paper.icon<Msg>(mut p: Paper<Msg>, at: Spot, path: str, ink: u32) { p.wri
 
 /// Something to press, over what is drawn there. `over` tints it under the pointer.
 pub fn Paper.press<Msg>(mut p: Paper<Msg>, at: Spot, label: str, radius: f32, is_on: bool, over: Option<u32>, move msg: Msg) {
+    if p.is_still { return }
+    p.buttons.push(at)
     if !p.shows(at) { return }
     let i = p.now()
     p.regions[i].presses.push(Press { at, label: label.clone(), msg: move msg, radius, is_on, over })

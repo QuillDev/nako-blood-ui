@@ -1,0 +1,27 @@
+/// Rows and columns: each hands out the next spot, with a gap between.
+namespace nako.ui
+
+/// Goes from left to right.
+@derive(Copy)
+pub struct Row { pub at: Spot, pub gap: f32 = 8.0, pub used: f32 = 0.0 }
+pub fn Row.next(mut r: Row, w: f32) -> Spot {
+    let own = spot(r.at.x + r.used, r.at.y, w, r.at.h)
+    r.used += w + r.gap
+    own
+}
+/// What is left of the row.
+pub fn Row.rest(r: Row) -> Spot { spot(r.at.x + r.used, r.at.y, std.f32.max(0.0, r.at.w - r.used), r.at.h) }
+
+/// Goes from top to bottom.
+@derive(Copy)
+pub struct Column { pub at: Spot, pub gap: f32 = 8.0, pub used: f32 = 0.0 }
+pub fn Column.next(mut c: Column, h: f32) -> Spot {
+    let own = spot(c.at.x, c.at.y + c.used, c.at.w, h)
+    c.used += h + c.gap
+    own
+}
+/// How tall what it holds is, without the gap after the last.
+pub fn Column.height(c: Column) -> f32 { std.f32.max(0.0, c.used - c.gap) }
+
+/// A spot this size in the middle of another.
+pub fn Spot.middle(s: Spot, w: f32, h: f32) -> Spot { spot(s.x + (s.w - w) / 2.0, s.y + (s.h - h) / 2.0, w, h) }
