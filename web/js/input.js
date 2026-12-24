@@ -36,6 +36,7 @@ export function connect(e, handle) {
       else if (kind === 'back') history.back()
       else if (kind === 'copy') copied = body
       else if (kind === 'keep') { sessionStorage.setItem(app.keep, body); localStorage.setItem(app.keep, body) }
+      else if (kind === 'leave') { sessionStorage.removeItem(app.keep); localStorage.removeItem(app.keep); location.assign(where) }
       else if (kind === 'download') save(where, body)
       else if (kind === 'run') rerun(body)
       else if (kind === 'hint') { clearTimeout(hinting); if (where) hinting = setTimeout(() => { if (tell(KIND.hint)) done() }, 500) }

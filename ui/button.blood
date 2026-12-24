@@ -2,13 +2,13 @@
 namespace nako.ui
 
 @derive(Copy, Eq)
-pub enum ButtonKind { Quiet, Main, Plain }
+pub enum ButtonKind { Quiet, Main, Plain, Outline }
 
-/// `label` is what it shows and what a screen reader says. One that `is_off` is dimmed and does nothing.
-pub struct Button { pub label: str, pub kind: ButtonKind = .Quiet, pub size: f32 = 14.0, pub face: u8 = 1u8, pub is_off: bool = false }
+/// `label` is what it shows and what a screen reader says. `icon` is a 24-point path that goes before it. One that `is_off` is dimmed and does nothing.
+pub struct Button { pub label: str, pub kind: ButtonKind = .Quiet, pub size: f32 = 14.0, pub face: u8 = 1u8, pub is_off: bool = false, pub icon: str = "" }
 
 /// How wide a button is with `pad` on each side of its words.
-pub fn Paper.button_width<Msg>(p: Paper<Msg>, own: Button, pad: f32) -> f32 { p.text.width(own.label, own.face, own.size) + pad * 2.0 }
+pub fn Paper.button_width<Msg>(p: Paper<Msg>, own: Button, pad: f32) -> f32 { p.text.width(own.label, own.face, own.size) + (if own.icon.len() > 0 { own.size + 10.0 } else { 0.0 }) + pad * 2.0 }
 
 pub fn Paper.button<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, move msg: Msg) { p.button_named(at, own, own.label, move msg) }
 
@@ -16,8 +16,14 @@ pub fn Paper.button<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, move msg: Msg
 pub fn Paper.button_named<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, name: str, move msg: Msg) {
     if p.is_loading { p.bar(at); return }
     let is_main = own.kind is .Main
-    if !(own.kind is .Plain) { let fill = if is_main { ACCENT } else { FILL }; p.block(at, if own.is_off { faded(fill) } else { fill }, at.h / 2.0) }
-    p.write(at, own.label, Type { size: own.size, face: own.face, ink: if is_main { ON_ACCENT } else if own.is_off { faded(INK) } else { INK }, align: .Center })
+    if own.kind is .Outline { p.frame(at, PAPER, faded(PALE), at.h / 2.0) } else if !(own.kind is .Plain) { let fill = if is_main { ACCENT } else { FILL }; p.block(at, if own.is_off { faded(fill) } else { fill }, at.h / 2.0) }
+    let ink = if is_main { ON_ACCENT } else if own.is_off { faded(INK) } else { INK }
+    let look = Type { size: own.size, face: own.face, ink, align: .Center }
+    if own.icon.len() > 0 {
+        let row = Row { at: at.middle(p.button_width(own, 0.0), at.h) }
+        p.icon(row.next(own.size + 2.0).middle(own.size + 2.0, own.size + 2.0), own.icon, ink)
+        p.write(row.rest(), own.label, look)
+    } else { p.write(at, own.label, look) }
     if own.is_off { return }
     p.press(at, if name.len() > 0 { name } else { own.label }, at.h / 2.0, false, if is_main { Option<u32>.None } else { .Some(INK) }, move msg)
 }

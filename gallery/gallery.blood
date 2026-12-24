@@ -97,6 +97,7 @@ pub fn Gallery.compose(mut g: Gallery) {
     g.paper.button(row.next(110.0), nako.ui.Button { label: "Main", kind: .Main }, press("main"))
     g.paper.button(row.next(110.0), nako.ui.Button { label: "Quiet" }, press("quiet"))
     g.paper.button(row.next(110.0), nako.ui.Button { label: "Plain", kind: .Plain }, press("plain"))
+    g.paper.button(row.next(110.0), nako.ui.Button { label: "Outline", kind: .Outline, icon: "M5 12h14M12 5v14" }, press("outline"))
     g.paper.icon_button(row.next(36.0), nako.ui.IconButton { label: "Search", icon: "m21 21-4.34-4.34M19 11a8 8 0 1 1-16 0a8 8 0 0 1 16 0" }, press("icon"))
     let picks: [Msg; 2] = [press("yes"), press("no")]
     g.paper.segments(row.next(120.0), nako.ui.Segments { label: "Ripe", words: ["Yes", "No"], picked: if g.is_yes { 0 } else { 1 } }, picks)
