@@ -41,8 +41,8 @@ pub fn Paper.number_field<Msg>(mut p: Paper<Msg>, at: Spot, own: NumberField) {
     } else { p.write(spot(room.x + room.w, at.y, w, at.h), own.unit, pale) }
     if !is_open { if own.text.len() > 0 { p.write(room, own.text, look) } else { p.write(room, own.empty, pale) } }
     p.follows_pointer = true
-    if p.is_still || !p.holds(room) { return }
-    p.entry(room, own.key, own.label, if is_open { typed } else { own.full }, own.full, look)
+    if p.is_still || !p.holds(at) { return }
+    p.entry(at, room, own.key, own.label, if is_open { typed } else { own.full }, own.full, look)
     if problem.len() > 0 { p.problem = .Some(Note { at, text: problem }) }
 }
 
@@ -56,7 +56,7 @@ pub fn Paper.text_field<Msg>(mut p: Paper<Msg>, at: Spot, own: TextField) {
     let room = if own.has_frame { spot(at.x + 17.0, at.y, at.w - 34.0, at.h) } else { at }
     let look = Type { size: own.size, face: REGULAR, ink: INK }
     if own.text.len() == 0 { let hint = p.short(own.hint, own.size, REGULAR, room.w); p.write(room, hint, Type { ink: GREY, ..look }) } else if !is_open { p.write(room, own.text, look) }
-    if !p.is_still { p.entry(room, own.key, own.label, own.text, own.text, look) }
+    if !p.is_still { p.entry(at, room, own.key, own.label, own.text, own.text, look) }
 }
 
 /// A pill that shows what is picked and opens a list.

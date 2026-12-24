@@ -24,7 +24,7 @@ pub fn Paper.nav_item<Msg>(mut p: Paper<Msg>, at: Spot, own: NavItem, move msg: 
     p.press(at, own.label, radius, own.is_on, if is_white { Option<u32>.None } else { .Some(INK) }, move msg)
 }
 
-/// A few words side by side, one of them picked, such as Yes and No. A screen reader says `label` before each.
+/// A few words side by side, one of them picked, such as Yes and No. The dark part slides over when another is picked. A screen reader says `label` before each.
 pub struct Segments { pub label: str, pub words: Vec<str>, pub picked: u64 }
 
 /// `messages` has one for each word.
@@ -32,11 +32,10 @@ pub fn Paper.segments<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, own: Segments
     if p.is_loading { p.bar(at); return }
     p.block(at, FILL, at.h / 2.0)
     let w = (at.w - 6.0) / own.words.len().to_f32()
+    p.slide(at, own)
     for i in 0..own.words.len() {
         let is_on = i == own.picked
         let one = spot(at.x + 3.0 + i.to_f32() * w, at.y + 3.0, w, at.h - 6.0)
-        if is_on { p.block(one, INK, one.h / 2.0) }
-        p.write(one, own.words[i], Type { size: 14.0, ink: if is_on { WHITE } else { GREY }, align: .Center })
         p.press(one, "${own.label}: ${own.words[i]}", one.h / 2.0, is_on, .None, messages[i].clone())
     }
 }

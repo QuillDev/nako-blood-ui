@@ -20,10 +20,12 @@ pub struct Type { pub size: f32 = 13.0, pub face: u8 = 0u8, pub ink: u32 = 0u32,
 @derive(Copy)
 struct Block { at: Spot, fill: u32, alpha: f32, radius: f32, border: Option<u32>, line: f32 }
 struct Words { at: Spot, text: str, look: Type }
+struct Slide { at: Spot, label: str, words: Vec<str>, picked: u64 }
 struct Press<Msg> { at: Spot, label: str, msg: Msg, radius: f32, is_on: bool, over: Option<u32> }
-struct Entry { at: Spot, key: str, label: str, text: str, look: Type }
+/// `at` is all that can be clicked, and `room` where the text goes.
+struct Entry { at: Spot, room: Spot, key: str, label: str, text: str, look: Type }
 
-pub struct Region<Msg> { pub at: Spot, blocks: Vec<Block>, words: Vec<Words>, presses: Vec<Press<Msg>>, entries: Vec<Entry> }
+pub struct Region<Msg> { pub at: Spot, blocks: Vec<Block>, words: Vec<Words>, presses: Vec<Press<Msg>>, entries: Vec<Entry>, slides: Vec<Slide> }
 
 /// A field that is showing, with the text it opens with.
 pub struct Shown { pub key: str, pub label: str, pub full: str, pub at: Spot }
@@ -50,7 +52,7 @@ pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: ui.TextSiz
     pub has_host_marks: bool = false }
 
 /// Starts a region. What is added next goes in it, and shows only inside it.
-pub fn Paper.open<Msg>(mut p: Paper<Msg>, at: Spot) { p.regions.push(Region { at, blocks: [], words: [], presses: [], entries: [] }) }
+pub fn Paper.open<Msg>(mut p: Paper<Msg>, at: Spot) { p.regions.push(Region { at, blocks: [], words: [], presses: [], entries: [], slides: [] }) }
 priv fn Paper.now<Msg>(p: Paper<Msg>) -> u64 { p.regions.len() - 1 }
 priv fn Paper.shows<Msg>(p: Paper<Msg>, at: Spot) -> bool { p.regions[p.now()].at.meets(at) }
 
@@ -127,12 +129,19 @@ pub fn Paper.press<Msg>(mut p: Paper<Msg>, at: Spot, label: str, radius: f32, is
     let i = p.now()
     p.regions[i].presses.push(Press { at, label: label.clone(), msg: move msg, radius, is_on, over })
 }
-/// A field to type in. `full` is the text it opens with.
-pub fn Paper.entry<Msg>(mut p: Paper<Msg>, at: Spot, key: str, label: str, text: str, full: str, look: Type) {
+/// A field to type in. A click anywhere in `at` opens it, and its text goes in `room`. `full` is the text it opens with.
+pub fn Paper.entry<Msg>(mut p: Paper<Msg>, at: Spot, room: Spot, key: str, label: str, text: str, full: str, look: Type) {
     if p.is_loading || !p.shows(at) { return }
     p.fields.push(Shown { key: key.clone(), label: label.clone(), full: full.clone(), at })
     let i = p.now()
-    p.regions[i].entries.push(Entry { at, key: key.clone(), label: label.clone(), text: text.clone(), look })
+    p.regions[i].entries.push(Entry { at, room, key: key.clone(), label: label.clone(), text: text.clone(), look })
+}
+
+/// The words of `segments` and the dark part behind the picked one.
+fn Paper.slide<Msg>(mut p: Paper<Msg>, at: Spot, own: Segments) {
+    if !p.shows(at) { return }
+    let i = p.now()
+    p.regions[i].slides.push(Slide { at, label: own.label.clone(), words: own.words.clone(), picked: own.picked })
 }
 
 priv fn color(rgb: u32, alpha: f32) -> ui.Color { ui.Color.from_rgb(rgb, alpha) }
@@ -202,6 +211,17 @@ pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (st
                         })
                     }
                     if !p.has_host_marks { for i in 0..one.words.len() { if mark_kind(one.words[i].text) == 2u8 { stroke_mark(mut v, i, one.at, one.words[i]) } } }
+                    for own in one.slides {
+                        // Kept as a share of the way across, so scrolling doesn't set it off.
+                        let now = v.spring(own.label, own.picked.to_f32(), ui.motion.SWIFT)
+                        let (x, y, w, h) = (own.at.x - one.at.x + 3.0, own.at.y - one.at.y + 3.0, (own.at.w - 6.0) / own.words.len().to_f32(), own.at.h - 6.0)
+                        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + now * w, y, w, h), fill: color(INK, 1.0), radius: h / 2.0 })
+                        for i in 0..own.words.len() {
+                            let covered = std.f32.max(0.0, 1.0 - std.f32.abs(i.to_f32() - now))
+                            let line = if p.has_host_marks { h } else { std.f32.min(h, 21.0) }
+                            let _ = v.paint_text(own.words[i], ui.PaintText { at: ui.Rect.new(x + i.to_f32() * w, y + (h - line) / 2.0, w, line), color: ui.Color.mix_srgb(color(GREY, 1.0), color(WHITE, 1.0), covered), font: ui.Font.aligned(14.0, REGULAR, .Center) })
+                        }
+                    }
                     for i in 0..one.presses.len() {
                         let b = one.presses[i]
                         let tint: Option<ui.Color> = if b.over is .Some(rgb) { .Some(color(rgb, 0.08)) } else { .Some(ui.Color.clear()) }
@@ -216,7 +236,8 @@ pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (st
                         let ink = if p.has_host_marks || open_key == e.key { color(e.look.ink, 1.0) } else { ui.Color.clear() }
                         let look = v.style(ui.Style {
                             bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()),
-                            color: .Some(ink), font: ui.Font.aligned(e.look.size, e.look.face, e.look.align), pad: ui.Insets.zero(),
+                            color: .Some(ink), font: ui.Font.aligned(e.look.size, e.look.face, e.look.align),
+                            pad: ui.Insets { left: e.room.x - e.at.x, top: 0.0, right: e.at.x + e.at.w - e.room.x - e.room.w, bottom: 0.0 },
                         })
                         // The kit wraps text in a box over 2.2 times its size, so a field stays just under that.
                         let tall = if p.has_host_marks { e.at.h } else { std.f32.min(e.at.h, e.look.size * 2.1) }

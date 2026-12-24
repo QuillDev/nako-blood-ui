@@ -103,18 +103,26 @@ export function connect(e, handle) {
   /** A number's commas come and go as it is typed, so the caret keeps the same digits after it. */
   const isNumber = field => typing(field) && /^[-$\d,.]*%?$/.test(field.value)
   const digitsAfter = (text, at) => text.slice(at).replaceAll(',', '').length
+  let digitsLeft = null
   addEventListener('beforeinput', v => {
     const field = v.target
+    digitsLeft = null
     if (!isNumber(field) || v.isComposing) return
     const isDelete = v.inputType === 'deleteContentForward' && field.selectionStart === field.selectionEnd
-    const after = digitsAfter(field.value, field.selectionEnd) - (isDelete ? 1 : 0)
-    queueMicrotask(() => {
-      if (document.activeElement !== field || !isNumber(field)) return
-      let caret = field.value.length
-      for (let left = after; left > 0 && caret > 0; caret -= 1) if (field.value[caret - 1] !== ',') left -= 1
-      field.setSelectionRange(caret, caret)
-    })
+    digitsLeft = Math.max(0, digitsAfter(field.value, field.selectionEnd) - (isDelete ? 1 : 0))
   }, true)
+  // Runs once the field has made the edit. Any sooner and the selection would be gone before what is typed replaces it.
+  const placeCaret = v => {
+    const field = v.target
+    if (digitsLeft === null || (v.type === 'beforeinput' && !v.defaultPrevented)) return
+    if (document.activeElement === field && isNumber(field)) {
+      let caret = field.value.length
+      for (let left = digitsLeft; left > 0 && caret > 0; caret -= 1) if (field.value[caret - 1] !== ',') left -= 1
+      field.setSelectionRange(caret, caret)
+    }
+    digitsLeft = null
+  }
+  for (const type of ['beforeinput', 'input']) addEventListener(type, placeCaret)
 
   let lastKey = 0
   const typing = target => target instanceof HTMLInputElement

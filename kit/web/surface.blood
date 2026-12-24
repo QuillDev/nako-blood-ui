@@ -359,6 +359,7 @@ priv fn finish_step<Msg>(mut s: Surface<Msg>, key_sel_changed: bool) -> FrameHea
             node.y = hit.at.y
             node.w = hit.at.w
             node.h = hit.at.h
+            if sem.role is .TextField { node.pad = field_insets(s.win.slab.v, hit.id) }
             node.flags = if hit.overlay { node.flags | CTRL_OVERLAY } else { node.flags & (255u8 ^ CTRL_OVERLAY) }
             if node.id == s.win.eph.focus.bits { focus_in_controls = true }
             s.controls.push(node)
@@ -714,6 +715,21 @@ priv fn settle_field_edit<Msg>(
         }
     }
     ok
+}
+
+/// The room a field's own style leaves at the left and right of its text, in 16ths of a point, the left in the low half.
+priv fn field_insets<Msg>(v: ui.View<Msg>, id: ui.Id) -> u32 {
+    for field in v.fields {
+        if field.id != id { continue }
+        let slot = v.decl.style[field.node.to_u64()].to_u64()
+        if slot >= v.decl.styles.len() { return 0u32 }
+        let pad = v.decl.styles[slot].pad
+        if !pad.specified { return 0u32 }
+        let left = std.f32.min(4095.0, std.f32.max(0.0, pad.left)) * 16.0
+        let right = std.f32.min(4095.0, std.f32.max(0.0, pad.right)) * 16.0
+        return left.to_u32() | (right.to_u32() << 16u32)
+    }
+    0u32
 }
 
 /// Validates `id`, `basis`, and UTF-8 byte offsets against the latest staged or presented

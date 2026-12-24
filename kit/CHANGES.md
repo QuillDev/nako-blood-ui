@@ -9,3 +9,4 @@ A copy of `ui`, `ui.web` and the packages they need, from Blood 0.0.19 (MIT, see
 - `web/js/window.js` hands out the module's exports. It and `render.js` are served as `blood-window.js` and `blood-render.js`.
 - `ui/package.blood` names the Linux libraries, and `ui/linux/ui_linux.h` no longer does it with inline assembly, which Blood 0.0.19 refuses to build.
 - Each `package.blood` drops the hosts and tests that aren't here.
+- `web/surface.blood`, `web/js/window.js` and `web/js/host.js` give a field's input the room its style leaves beside the text.
