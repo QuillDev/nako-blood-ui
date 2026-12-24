@@ -2,6 +2,63 @@
 
 Components for Blood apps, black and white, drawn by the app itself. The same component code runs in a browser and in a native window.
 
+[![The gallery in light and dark mode, with the accent color changing](docs/gifs/gallery.gif)](https://quilldev.github.io/nako-blood-ui/gallery/)
+
+[Open the gallery](https://quilldev.github.io/nako-blood-ui/gallery/) · [Open the example app](https://quilldev.github.io/nako-blood-ui/example/)
+
+<details>
+<summary>See each component</summary>
+
+**Buttons**
+
+![Buttons](docs/gifs/buttons.gif)
+
+**Segments and navs**
+
+![Segments and navs](docs/gifs/segments-and-navs.gif)
+
+**Fields**
+
+![Fields](docs/gifs/fields.gif)
+
+**Dropdown and searchable list**
+
+![Dropdown and searchable list](docs/gifs/dropdown-and-list.gif)
+
+**Data grid**
+
+![Data grid](docs/gifs/data-grid.gif)
+
+**Line chart**
+
+![Line chart](docs/gifs/line-chart.gif)
+
+**Detail card**
+
+![Detail card](docs/gifs/detail-card.gif)
+
+**Dialog**
+
+![Dialog](docs/gifs/dialog.gif)
+
+**Drawer**
+
+![Drawer](docs/gifs/drawer.gif)
+
+**Sidebar**
+
+![Sidebar](docs/gifs/sidebar.gif)
+
+**Tooltip**
+
+![Tooltip](docs/gifs/tooltip.gif)
+
+**Loading**
+
+![Loading](docs/gifs/loading.gif)
+
+</details>
+
 - `ui`: the components: buttons, segments, navs, fields, dropdown, searchable list, data grid, line charts, detail card, dialog, drawer, sidebar, tooltip, scrolling, rows and columns. Each can draw itself while it loads.
 - `web`: the browser host: keys, clipboard, touch, links and downloads
 - `desktop`: what a native window supplies

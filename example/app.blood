@@ -7,6 +7,7 @@ pub struct App {
     pub paper: nako.ui.Paper<Msg> = nako.ui.Paper<Msg> {}
     pub text: ui.TextSizes = ui.TextSizes {}
     pub window: nako.ui.Spot = nako.ui.Spot { x: 0.0, y: 0.0, w: 800.0, h: 600.0 }
+    pub is_dark: bool = false
     pub is_dirty: bool = true
     pub asks: Vec<nako.web.Ask> = []
     pub draft: Option<nako.ui.Draft> = .None
@@ -28,7 +29,7 @@ impl ui.App<Msg> for App {
 
 pub fn App.compose(mut s: App) {
     s.is_dirty = false
-    s.paper = nako.ui.Paper<Msg> { text: s.text.clone(), draft: s.draft.clone(), has_host_marks: true }
+    s.paper = nako.ui.Paper<Msg> { text: s.text.clone(), theme: if s.is_dark { nako.ui.Theme.dark() } else { nako.ui.Theme.light() }, draft: s.draft.clone(), has_host_marks: true }
     s.paper.open(s.window)
     s.paper.block(s.window, nako.ui.PAPER, 0.0)
     let page = nako.ui.Column { at: nako.ui.spot(24.0, 24.0, 240.0, s.window.h), gap: 12.0 }
@@ -66,6 +67,7 @@ priv fn App.apply(mut s: App) -> bool {
 /// Returns 0 when nothing came of an event.
 pub fn App.event(mut s: App, kind: u32, _mods: u32, a: f32, b: f32, _c: f32, _d: f32, text: str) -> u32 {
     if kind == nako.web.SIZE { s.window = nako.ui.spot(0.0, 0.0, a, b); s.is_dirty = true; return 1u32 }
+    if kind == nako.web.THEME { s.is_dark = a > 0.0; s.is_dirty = true; return 1u32 }
     if kind == nako.web.KEY && text.starts_with("Enter") && s.draft is .Some(_) { s.asks.push(nako.web.Ask { kind: "blur" }); return 1u32 }
     0u32
 }

@@ -21,6 +21,16 @@ pub struct Gallery {
     pub picked: u64 = 0
     pub search: str = ""
     pub typed: Option<nako.ui.Draft> = .None
+    pub price: f64 = 12.5
+    pub share: f64 = 0.35
+    pub unset: Option<f64> = .None
+    pub name: str = ""
+    /// The share of each of ROWS, and the chart's points now and before.
+    pub shares: Vec<f64> = [0.42, 0.18, 0.12, 0.1, 0.08, 0.1]
+    pub values: Vec<f64> = [0.1, 0.18, 0.3, 0.26, 0.34, 0.5, 0.46, 0.58, 0.7, 0.66, 0.8, 0.9]
+    pub before: Vec<f64> = [0.08, 0.144, 0.24, 0.208, 0.272, 0.4, 0.368, 0.464, 0.56, 0.528, 0.64, 0.72]
+    pub chart: nako.ui.ChartArea = nako.ui.ChartArea {}
+    pub drag: Option<nako.ui.ChartDrag> = .None
     pub is_down: bool = true
     pub is_dark: bool = false
     /// Where in ACCENTS the accent is. The first leaves the theme its own.
@@ -33,7 +43,7 @@ pub struct Gallery {
     pub page_h: f32 = 0.0
 }
 
-pub const ROWS: [(str, f64, f64); 6] = [("Apples", 120.0, 0.42), ("Bananas", 80.0, 0.18), ("Cherries", 45.0, 0.12), ("Dates", 30.0, 0.1), ("Elderberries", 12.0, 0.08), ("Figs", 64.0, 0.1)]
+pub const ROWS: [(str, f64); 6] = [("Apples", 120.0), ("Bananas", 80.0), ("Cherries", 45.0), ("Dates", 30.0), ("Elderberries", 12.0), ("Figs", 64.0)]
 
 pub const SECTIONS: [str; 4] = ["Buttons and picks", "Fields", "Grid and chart", "Detail card"]
 
@@ -48,13 +58,13 @@ priv fn press(what: str) -> Msg { Msg.Press { what: what.clone() } }
 
 pub fn Gallery.on(mut g: Gallery, msg: Msg) {
     match msg {
-        Msg.Typed { key, text } => { if key == "search" { g.search = text.clone(); g.list.active = 0 } else { let label = if g.typed is .Some(own) { own.label.clone() } else { "" }; g.typed = .Some(nako.ui.Draft { key: key.clone(), label, text: text.clone(), was: "", problem: "" }) } }
+        Msg.Typed { key, text } => { if key == "search" { g.search = text.clone(); g.list.active = 0 } else { let label = if g.typed is .Some(own) { own.label.clone() } else { "" }; g.typed = .Some(nako.ui.Draft { key: key.clone(), label, text: text.clone(), was: "", problem: g.problem(key, text) }) } }
         Msg.Pick { index } => { g.picked = index; g.over = "" }
         Msg.Sort { .. } => { g.is_down = !g.is_down }
         Msg.Press { what } => match what {
             "yes" => { g.is_yes = true }
             "no" => { g.is_yes = false }
-            "list" | "dialog" => { g.over = what.clone(); g.list.seeks = true; g.search = "" }
+            "list" | "dialog" | "drawer" => { g.over = what.clone(); g.list.seeks = true; g.search = "" }
             "close" => { g.over = "" }
             "light" => { g.is_dark = false }
             "dark" => { g.is_dark = true }
@@ -75,6 +85,26 @@ pub fn Gallery.on(mut g: Gallery, msg: Msg) {
         }
     }
     g.compose()
+}
+
+/// Why what is typed in a field can't be used. The name takes anything.
+priv fn Gallery.problem(_g: Gallery, key: str, text: str) -> str {
+    if key == "name" { return "" }
+    let is_percent = key.starts_with("share")
+    nako.ui.problem_with(nako.ui.parse_typed(text, is_percent), nako.ui.Limits { min: .Some(0.0), max: if is_percent { .Some(1.0) } else { .None }, is_percent })
+}
+
+/// Keeps what was typed once its field is left. A value that can't be used goes back to what it was.
+priv fn Gallery.apply(mut g: Gallery) {
+    let (key, text) = if g.typed is .Some(own) { if own.problem.len() > 0 { return }; (own.key.clone(), own.text.clone()) } else { return }
+    if key == "name" { g.name = text; return }
+    let typed = nako.ui.parse_typed(text, key.starts_with("share"))
+    if key == "none" { g.unset = if typed is .Number(value) { .Some(value) } else { .None }; return }
+    if typed is .Number(value) {
+        if key == "price" { g.price = value }
+        if key == "share" { g.share = value }
+        for i in 0..ROWS.len() { if key == "share ${ROWS[i].0}" { g.shares[i] = value } }
+    }
 }
 
 priv fn Gallery.jump(mut g: Gallery, i: u64) { if i < g.tops.len() { g.scroll.set("page", nako.ui.Offset { x: 0.0, y: g.tops[i] }) } }
@@ -115,21 +145,25 @@ pub fn Gallery.compose(mut g: Gallery) {
     g.paper.button(row.next(110.0), nako.ui.Button { label: "Plain", kind: .Plain }, press("plain"))
     g.paper.button(row.next(110.0), nako.ui.Button { label: "Outline", kind: .Outline, icon: "M5 12h14M12 5v14" }, press("outline"))
     g.paper.icon_button(row.next(36.0), nako.ui.IconButton { label: "Search", icon: "m21 21-4.34-4.34M19 11a8 8 0 1 1-16 0a8 8 0 0 1 16 0" }, press("icon"))
-    let picks: [Msg; 2] = [press("yes"), press("no")]
-    g.paper.segments(row.next(120.0), nako.ui.Segments { label: "Ripe", words: ["Yes", "No"], picked: if g.is_yes { 0 } else { 1 } }, picks)
-    g.paper.nav_item(row.next(110.0), nako.ui.NavItem { label: "First tab", is_on: g.tab == 0 }, press("tab 0"))
-    g.paper.nav_item(row.next(110.0), nako.ui.NavItem { label: "Second tab", is_on: g.tab == 1 }, press("tab 1"))
+    g.paper.explain(nako.ui.spot(row.x() - 48.0, row.at.y, 36.0, 36.0), "Finds a fruit by its name")
     g.paper.button(row.next(120.0), nako.ui.Button { label: "Open dialog" }, press("dialog"))
+    g.paper.button(row.next(120.0), nako.ui.Button { label: "Open drawer" }, press("drawer"))
     g.paper.write(row.next(120.0), "${g.presses} presses", nako.ui.Type { size: 14.0, ink: nako.ui.GREY })
+    let choices = nako.ui.Row { at: page.next(36.0), gap: 12.0 }
+    let picks: [Msg; 2] = [press("yes"), press("no")]
+    g.paper.segments(choices.next(120.0), nako.ui.Segments { label: "Ripe", words: ["Yes", "No"], picked: if g.is_yes { 0 } else { 1 } }, picks)
+    g.paper.nav_item(choices.next(110.0), nako.ui.NavItem { label: "First tab", is_on: g.tab == 0 }, press("tab 0"))
+    g.paper.nav_item(choices.next(110.0), nako.ui.NavItem { label: "Second tab", is_on: g.tab == 1 }, press("tab 1"))
 
     title = page.next(24.0)
     g.tops.push(title.y + moved.y - 16.0)
     g.head(title, "Fields")
     let fields = nako.ui.Row { at: page.next(32.0), gap: 12.0 }
-    g.paper.number_field(fields.next(140.0), nako.ui.NumberField { key: "price", label: "Price", text: "12.50", full: "12.5", unit: "$" })
-    g.paper.number_field(fields.next(140.0), nako.ui.NumberField { key: "share", label: "Share", text: "35.0", full: "35", unit: "%", is_bold: true })
-    g.paper.number_field(fields.next(140.0), nako.ui.NumberField { key: "none", label: "Not set yet", text: "", full: "", empty: "Not set" })
-    g.paper.text_field(fields.next(200.0), nako.ui.TextField { key: "name", label: "Name", text: "", hint: "Name" })
+    g.paper.number_field(fields.next(140.0), nako.ui.NumberField { key: "price", label: "Price", text: nako.ui.digits(g.price, 2, true), full: nako.ui.full_digits(g.price, 2, true), unit: "$" })
+    g.paper.number_field(fields.next(140.0), nako.ui.NumberField { key: "share", label: "Share", text: nako.ui.digits(g.share * 100.0, 1, false), full: nako.ui.full_digits(g.share * 100.0, 1, false), unit: "%", is_bold: true })
+    g.paper.number_field(fields.next(140.0), nako.ui.NumberField { key: "none", label: "Not set yet", text: if g.unset is .Some(own) { nako.ui.full_digits(own, 2, true) } else { "" }, full: if g.unset is .Some(own) { nako.ui.full_digits(own, 2, true) } else { "" }, empty: "Not set" })
+    let (is_naming, typed) = if g.typed is .Some(own) { (own.key == "name", own.text.clone()) } else { (false, "") }
+    g.paper.text_field(fields.next(200.0), nako.ui.TextField { key: "name", label: "Name", text: if is_naming { typed.clone() } else { g.name.clone() }, hint: "Name" })
     let from = fields.next(200.0)
     g.paper.dropdown(from, nako.ui.Dropdown { label: "Fruit", text: ROWS[g.picked].0.clone(), is_open: g.over == "list" }, press("list"))
 
@@ -142,15 +176,16 @@ pub fn Gallery.compose(mut g: Gallery) {
     let right = both.next(half)
     g.paper.open(full)
     g.head(nako.ui.spot(right.x, right.y, half, 24.0), "Line chart")
-    let values: Vec<f64> = [0.1, 0.18, 0.3, 0.26, 0.34, 0.5, 0.46, 0.58, 0.7, 0.66, 0.8, 0.9]
-    let before: Vec<f64> = [value * 0.8 for value in values]
+    let values = g.points()
     let scale: Vec<str> = ["100%", "50%", "0%"]
-    let chart = nako.ui.LineChart { values: move values, before: .Some(move before), top: 1.0, scale: move scale, pointed: .Some(8), ticks: [(0, "1"), (5, "6"), (11, "12")], axis: "Weeks since planting", mark: .Some((4.0, "First harvest")) }
     let at = nako.ui.spot(right.x + 44.0, right.y + 44.0, half - 56.0, 200.0)
+    g.chart = nako.ui.ChartArea { at, count: values.len() }
+    let pointed: u64 = if g.drag is .Some(own) { own.index } else if g.over.len() == 0 && at.has(g.pointer_x, g.pointer_y) { g.chart.read(g.pointer_x, g.pointer_y).0 } else { 8 }
+    let tag = "${nako.ui.digits(values[pointed] * 100.0, 1, false)}%"
+    let chart = nako.ui.LineChart { values: move values, before: .Some(g.before.clone()), top: 1.0, scale: move scale, pointed: .Some(pointed), ticks: [(0, "1"), (5, "6"), (11, "12")], axis: "Weeks since planting", mark: .Some((4.0, "First harvest")) }
     if g.is_loading { g.paper.bar(at) } else {
         g.paper.line_chart(at, chart)
-        let tag = g.paper.chart_tag(at, chart, 8, "70.0%")
-        g.paper.tag(tag, "70.0%")
+        g.paper.tag(g.paper.chart_tag(at, chart, pointed, tag), tag)
     }
 
     title = page.next(24.0)
@@ -174,8 +209,20 @@ pub fn Gallery.compose(mut g: Gallery) {
     g.paper.is_still = false
     if g.over == "list" { g.open_list(from) }
     if g.over == "dialog" { g.open_dialog() }
+    if g.over == "drawer" { g.open_drawer() }
+    if g.over.len() == 0 {
+        g.paper.problem_tip(full)
+        let hint = ""
+        for one in g.paper.hints { if one.at.has(g.pointer_x, g.pointer_y) { hint = one.text.clone() } }
+        g.paper.tooltip(full, hint)
+    }
     g.paper.scroll_bars(full, g.scroll)
     if g.selection is .Some(own) { if g.grid is .Some(grid) { g.paper.status(full, grid.totals(own.block())) } }
+}
+
+/// The chart's points, with the ones being dragged where the pointer has put them.
+priv fn Gallery.points(g: Gallery) -> Vec<f64> {
+    if g.drag is .Some(own) { [own.points[i] ?? g.values[i] for i in 0..g.values.len()] } else { g.values.clone() }
 }
 
 priv fn Gallery.table(mut g: Gallery, view: nako.ui.Spot) {
@@ -188,10 +235,11 @@ priv fn Gallery.table(mut g: Gallery, view: nako.ui.Spot) {
     grid.add_row(28.0, "", move head)
     grid.rules.push(0u8)
     for i in 0..ROWS.len() {
-        let one = ROWS[if g.is_down { i } else { ROWS.len() - 1 - i }]
+        let from = if g.is_down { i } else { ROWS.len() - 1 - i }
+        let (one, share) = (ROWS[from], g.shares[from])
         let row: Vec<nako.ui.Cell<Msg>> = [nako.ui.Cell<Msg> { text: one.0.clone(), value: one.0.clone(), is_left: true, pictures: [nako.ui.Picture { sources: "", letters: one.0[0..1].clone() }] }]
         row.push(nako.ui.Cell<Msg> { text: nako.ui.digits(one.1, 0, true), exact: .Some(one.1) })
-        row.push(nako.ui.Cell<Msg> { text: "${nako.ui.digits(one.2 * 100.0, 1, false)}%", exact: .Some(one.2), edit: "share ${one.0}", label: "${one.0} share", full: nako.ui.digits(one.2 * 100.0, 1, false) })
+        row.push(nako.ui.Cell<Msg> { text: "${nako.ui.digits(share * 100.0, 1, false)}%", exact: .Some(share), edit: "share ${one.0}", label: "${one.0} share", full: nako.ui.digits(share * 100.0, 1, false) })
         for k in 1..4u64 { let past = one.1 * (1.0 - 0.1 * k.to_f64()); row.push(nako.ui.Cell<Msg> { text: nako.ui.digits(past, 0, true), exact: .Some(past) }) }
         grid.add_row(39.0, "", move row)
         grid.rules.push(1u8)
@@ -222,10 +270,20 @@ priv fn Gallery.open_dialog(mut g: Gallery) {
     g.paper.answers(at.x + at.w - 12.0, at.y + 102.0, 36.0, all)
 }
 
+priv fn Gallery.open_drawer(mut g: Gallery) {
+    let at = nako.ui.spot(0.0, 0.0, 280.0, g.window.h)
+    g.scroll.areas = []
+    g.paper.cover(g.window, 0.5, press("close"))
+    g.paper.drawer(at)
+    g.paper.write(nako.ui.spot(24.0, 20.0, 200.0, 24.0), "Baskets", nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD })
+    for i in 0..ROWS.len() { g.paper.nav_item(nako.ui.spot(12.0, 60.0 + i.to_f32() * 40.0, 256.0, 36.0), nako.ui.NavItem { label: ROWS[i].0.clone(), is_on: i == g.picked }, Msg.Pick { index: i }) }
+}
+
 /// Presses on a cell select it, and dragging goes on from there. Buttons and fields take their own.
 pub fn Gallery.down(mut g: Gallery, x: f32, y: f32, extends: bool, is_finger: bool) -> bool {
     if g.over.len() > 0 { return false }
     if !is_finger && g.side.down(x, g.window.w) { return true }
+    if !is_finger && !g.is_loading && g.chart.at.has(x, y) { g.drag = g.chart.grab(x, y); return true }
     for one in g.paper.buttons { if one.has(x, y) { return false } }
     for one in g.paper.fields { if one.at.has(x, y) { return false } }
     let slot = g.slot_at(x, y)
@@ -242,6 +300,7 @@ pub fn Gallery.move_to(mut g: Gallery, x: f32, y: f32) {
     g.pointer_x = x
     g.pointer_y = y
     g.list.has_moved = true
+    if g.drag is .Some(own) { let next = own.clone(); next.move_to(x, y); g.drag = .Some(move next); return }
     let is_held = g.side.grab is .Some(_)
     if g.over.len() == 0 { let _ = g.side.move_to(x, g.window.w) }
     if is_held || !g.is_dragging { return }
@@ -254,6 +313,8 @@ pub fn Gallery.move_to(mut g: Gallery, x: f32, y: f32) {
 /// Ends a drag.
 pub fn Gallery.up(mut g: Gallery) {
     g.is_dragging = false
+    g.values = g.points()
+    g.drag = .None
     let _ = g.side.up()
 }
 
@@ -285,6 +346,7 @@ pub fn Gallery.key(mut g: Gallery, key: str, is_shift: bool, is_typing: bool, is
 pub fn Gallery.focused(mut g: Gallery, label: str) -> bool {
     let now = if g.typed is .Some(own) { own.label.clone() } else { "" }
     if now == label { return false }
+    g.apply()
     g.typed = .None
     for one in g.paper.fields { if one.label == label { g.typed = .Some(nako.ui.Draft { key: one.key.clone(), label: label.clone(), text: one.full.clone(), was: one.full.clone(), problem: "" }) } }
     true
