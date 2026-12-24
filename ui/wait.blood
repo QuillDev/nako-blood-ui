@@ -1,0 +1,36 @@
+/// When a loading state shows. A short wait shows nothing, so what was there stays until what comes next is ready.
+namespace nako.ui
+
+/// How long a wait goes on before it shows, and how long a loading state stays once it does, so neither flashes.
+pub const WAIT_BEFORE: u64 = 300000000
+pub const WAIT_LEAST: u64 = 300000000
+
+@derive(Copy, Eq)
+pub enum WaitStage { Rest, Held { since: u64 }, Shown { since: u64 } }
+
+/// Keep one for each thing that loads. While it doesn't `show`, draw what was there before, under its own name.
+@derive(Copy)
+pub struct Wait { pub stage: WaitStage = .Rest }
+
+/// Whether to draw the loading state.
+pub fn Wait.shows(w: Wait) -> bool { w.stage is .Shown { .. } }
+
+/// Call it before drawing. True when it has to be drawn again.
+pub fn Wait.tick(mut w: Wait, is_waiting: bool, now_ns: u64) -> bool {
+    let before = w.shows()
+    match w.stage {
+        .Rest => if is_waiting { w.stage = .Held { since: now_ns } }
+        .Held { since } => if !is_waiting { w.stage = .Rest } else if now_ns >= since + WAIT_BEFORE { w.stage = .Shown { since: now_ns } }
+        .Shown { since } => if !is_waiting && now_ns >= since + WAIT_LEAST { w.stage = .Rest }
+    }
+    w.shows() != before
+}
+
+/// When to call `tick` again if nothing else happens first.
+pub fn Wait.due(w: Wait, is_waiting: bool) -> Option<u64> {
+    match w.stage {
+        .Rest => .None
+        .Held { since } => .Some(since + WAIT_BEFORE)
+        .Shown { since } => if is_waiting { .None } else { .Some(since + WAIT_LEAST) }
+    }
+}

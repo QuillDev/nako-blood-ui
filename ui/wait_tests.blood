@@ -1,0 +1,29 @@
+/// When a loading state shows and goes.
+namespace nako.ui
+
+const MS: u64 = 1000000
+
+test "a short wait never shows" {
+    let w = Wait {}
+    assert !w.tick(true, 1000 * MS)
+    assert !w.tick(true, 1299 * MS)
+    assert !w.tick(false, 1299 * MS)
+    assert !w.shows() && w.due(false) is .None
+}
+test "a long wait shows when it is due, and then stays long enough to be seen" {
+    let w = Wait {}
+    let _ = w.tick(true, 1000 * MS)
+    assert w.due(true) == .Some(1300 * MS)
+    assert w.tick(true, 1300 * MS)
+    assert w.shows()
+    assert !w.tick(false, 1310 * MS)
+    assert w.due(false) == .Some(1600 * MS)
+    assert w.tick(false, 1600 * MS)
+    assert !w.shows()
+}
+test "waiting for something else meanwhile doesn't start the time over" {
+    let w = Wait {}
+    let _ = w.tick(true, 1000 * MS)
+    let _ = w.tick(true, 1200 * MS)
+    assert w.tick(true, 1300 * MS)
+}
