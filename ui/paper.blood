@@ -257,3 +257,14 @@ pub fn Paper.explain<Msg>(mut p: Paper<Msg>, at: Spot, text: str) {
     let own = at.cut(p.regions[p.now()].at)
     if own.w > 0.0 && own.h > 0.0 { p.hints.push(Note { at: own, text: text.clone() }) }
 }
+
+/// Something drawn as text, or a picture's sources, with its size and face.
+@derive(std.Json)
+pub struct Wrote { pub text: str, pub size: f32, pub face: u8 }
+
+/// Everything written so far, so a host can get it ready before it is shown.
+pub fn Paper.written<Msg>(p: Paper<Msg>) -> Vec<Wrote> {
+    let out: Vec<Wrote> = []
+    for part in p.regions { for one in part.words { out.push(Wrote { text: one.text.clone(), size: one.look.size, face: one.look.face }) } }
+    out
+}

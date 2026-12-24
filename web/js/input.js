@@ -1,7 +1,8 @@
 // Passes the browser's events to Blood, and does what Blood asks of the browser. No page logic lives here.
 import { app } from './app.js'
+import { picture } from './blood-render.js'
 
-const KIND = { key: 1, wheel: 2, down: 3, move: 4, up: 5, copy: 6, paste: 7, reply: 8, address: 9, focus: 10, run: 11, id: 12, size: 13, cut: 14, leave: 15, hint: 16 }
+const KIND = { key: 1, wheel: 2, down: 3, move: 4, up: 5, copy: 6, paste: 7, reply: 8, address: 9, focus: 10, run: 11, id: 12, size: 13, cut: 14, leave: 15, hint: 16, soon: 17, prepare: 18, prepared: 19 }
 const encoder = new TextEncoder(), decoder = new TextDecoder()
 
 export function connect(e, handle) {
@@ -42,11 +43,44 @@ export function connect(e, handle) {
       else if (kind === 'say') say(body)
       else if (kind === 'cursor') document.getElementById('surface').style.cursor = where
       else if (kind === 'again') again()
+      else if (kind === 'soon') requestAnimationFrame(() => setTimeout(() => { tell(KIND.soon, 0, Number(tag)); done() }))
+      else if (kind === 'prepare') idle(() => { tell(KIND.prepare, 0, Number(tag)); serve() })
+      else if (kind === 'warm') warm(Number(tag), JSON.parse(body))
       else if (kind === 'focus' && body === 'now') { const field = fieldNamed(where); field?.focus({ preventScroll: true }); field?.select() }
       else if (kind === 'focus') setTimeout(() => fieldNamed(where)?.focus({ preventScroll: true }))
       else if (kind === 'blur') document.activeElement?.blur()
     }
     return copied
+  }
+  const idle = work => globalThis.requestIdleCallback ? requestIdleCallback(work, { timeout: 1000 }) : setTimeout(() => work({ timeRemaining: () => 8 }), 30)
+  /** The first time words are drawn takes several times as long as the next, so they are drawn once out of sight. */
+  let spare = null
+  const warmed = new Set()
+  function warm(tag, words) {
+    if (!spare) {
+      spare = document.createElement('canvas').getContext('2d')
+      spare.canvas.width = 1024
+      spare.canvas.height = 256
+    }
+    const left = words.filter(({ text, size, face }) => {
+      const mark = text.charCodeAt(0)
+      if (mark === 0xe000) for (const one of text.slice(1).split('|').slice(0, -1)) picture(one.replace(/^circle:/, ''))
+      const name = `${face} ${size} ${text}`
+      if ((mark >= 0xe000 && mark <= 0xe003) || warmed.has(name)) return false
+      return warmed.add(name)
+    })
+    const step = deadline => {
+      do {
+        const one = left.pop()
+        if (!one) break
+        spare.font = `${[400, 500, 600, 700][one.face] ?? 400} ${one.size}px "Inter Variable",sans-serif`
+        spare.fillText(one.text, 4, 128)
+      } while (deadline.timeRemaining() > 2)
+      if (left.length) return idle(step)
+      tell(KIND.prepared, 0, tag)
+      serve()
+    }
+    idle(step)
   }
   let hinting = 0
   /** Repeats the last move on the next frame, for a drag that holds still past an edge. */

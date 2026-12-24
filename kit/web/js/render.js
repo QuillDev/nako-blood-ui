@@ -790,14 +790,14 @@ export async function renderer(back, fail, overlay = null) {
 /** Loads a picture once. `onPicture` runs when one arrives, to draw it. */
 const pictures = new Map()
 export const marks = { onPicture: () => {} }
-function picture(src) {
+export function picture(src) {
   let own = pictures.get(src)
   if (!own) {
     own = { image: new Image(), state: 'loading' }
     pictures.set(src, own)
-    own.image.onload = () => { own.state = 'ready'; marks.onPicture() }
-    own.image.onerror = () => { own.state = 'missing'; marks.onPicture() }
     own.image.src = src
+    // Decoded before it is drawn, so drawing never waits for that.
+    own.image.decode().then(() => { own.state = 'ready' }, () => { own.state = 'missing' }).then(() => marks.onPicture())
   }
   return own
 }

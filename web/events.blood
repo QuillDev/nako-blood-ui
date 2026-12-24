@@ -17,3 +17,9 @@ pub const SIZE: u32 = 13
 pub const CUT: u32 = 14
 pub const LEAVE: u32 = 15
 pub const HINT: u32 = 16
+/// The frame asked about with "soon" is on the screen.
+pub const SOON: u32 = 17
+/// The browser is idle, so a view can be prepared. Answer with "warm".
+pub const PREPARE: u32 = 18
+/// What "warm" listed is ready to draw.
+pub const PREPARED: u32 = 19
