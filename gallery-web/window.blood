@@ -50,6 +50,8 @@ pub fn nako_asks(at: u64, mut out: [u8]) -> u32 {
 @export("step_surface")
 pub fn step_surface(at: u64, now: u64, kind: u32, mods: u32, a: i32, b: i32, mut out: [u32]) -> u32 {
     let o = std.hot.box_take<Open>(at)
+    let is_reduced = !(o.surface.win.motion.pref is .Full)
+    if o.app.g.side.tick(now, is_reduced) { o.app.is_dirty = true }
     if o.app.is_dirty {
         o.app.compose()
         o.surface.win.invalidate()
@@ -63,11 +65,13 @@ pub fn step_surface(at: u64, now: u64, kind: u32, mods: u32, a: i32, b: i32, mut
         }
     }
     o.app.focused(label)
+    if o.app.g.side.tick(now, is_reduced) { o.app.is_dirty = true }
     if o.app.is_dirty {
         o.app.compose()
         o.surface.win.invalidate()
         header = o.surface.step(mut o.app, now, 0u32, 0u32, 0, 0)
     }
+    if o.app.g.side.is_sliding() { header.wakeup = .Now }
     std.hot.box_put(at, move o)
     ui.web.write_header(header, mut out)
 }

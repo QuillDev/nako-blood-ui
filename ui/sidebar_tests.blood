@@ -47,3 +47,23 @@ test "a kept width and shut state come back" {
     next.restore("nonsense")
     assert next.w == 260.0
 }
+test "the button slides it, and a drag or reduced motion doesn't" {
+    let s = Sidebar { w: 252.0 }
+    let _ = s.tick(1000000000, false)
+    s.toggle()
+    assert s.width(1200.0) == 252.0
+    let _ = s.tick(1000000000, false)
+    assert s.is_sliding()
+    assert s.tick(1080000000, false)
+    let part = s.width(1200.0)
+    assert part < 252.0 && part > 52.0
+    let _ = s.tick(3000000000, false)
+    assert s.width(1200.0) == 52.0 && !s.is_sliding() && !s.has_room()
+    s.toggle()
+    let _ = s.tick(3000000000, true)
+    assert s.width(1200.0) == 252.0
+    assert s.down(252.0, 1200.0)
+    let _ = s.move_to(60.0, 1200.0)
+    let _ = s.tick(3010000000, false)
+    assert s.width(1200.0) == 52.0
+}

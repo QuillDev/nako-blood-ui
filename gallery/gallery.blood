@@ -63,7 +63,7 @@ pub fn Gallery.on(mut g: Gallery, msg: Msg) {
             "accent 2" => { g.accent = 2 }
             "accent 3" => { g.accent = 3 }
             "accent 4" => { g.accent = 4 }
-            "side" => { g.side.is_shut = !g.side.is_shut }
+            "side" => g.side.toggle()
             "section 0" => g.jump(0)
             "section 1" => g.jump(1)
             "section 2" => g.jump(2)
@@ -169,7 +169,8 @@ pub fn Gallery.compose(mut g: Gallery) {
     g.page_h = page.height() + 32.0
     g.paper.is_loading = false
     g.paper.sidebar(full, g.side, false, press("side"))
-    if !g.side.is_shut { for i in 0..SECTIONS.len() { g.paper.nav_item(nako.ui.spot(8.0, 52.0 + i.to_f32() * 36.0, side_w - 16.0, 32.0), nako.ui.NavItem { label: SECTIONS[i].clone(), size: 13.0, pad: 12.0 }, press("section ${i}")) } }
+    if g.side.has_room() { for i in 0..SECTIONS.len() { g.paper.nav_item(nako.ui.spot(8.0, 52.0 + i.to_f32() * 36.0, g.side.open_width(full.w) - 16.0, 32.0), nako.ui.NavItem { label: SECTIONS[i].clone(), size: 13.0, pad: 12.0 }, press("section ${i}")) } }
+    g.paper.sidebar_fade(full, g.side)
     g.paper.is_still = false
     if g.over == "list" { g.open_list(from) }
     if g.over == "dialog" { g.open_dialog() }

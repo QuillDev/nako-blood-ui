@@ -4,15 +4,40 @@ namespace nako.ui
 priv const PANEL: str = "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M9 3v18"
 
 /// How wide it is and whether it is shut, which an app can keep. `grab` is how far from the edge a drag took hold, and `was` how wide it was then.
-pub struct Sidebar { pub w: f32 = 200.0, pub is_shut: bool = false, pub least: f32 = 160.0, pub most: f32 = 400.0, pub shut_w: f32 = 52.0, pub grab: Option<f32> = .None, pub was: f32 = 200.0, pub is_near: bool = false }
+pub struct Sidebar { pub w: f32 = 200.0, pub is_shut: bool = false, pub least: f32 = 160.0, pub most: f32 = 400.0, pub shut_w: f32 = 52.0, pub grab: Option<f32> = .None, pub was: f32 = 200.0, pub is_near: bool = false,
+    /// How far open it is while it slides, from 0 to 1. A host without a clock never sets it, and there it switches at once.
+    pub slide: Option<ui.motion.Track> = .None, pub open: Option<f32> = .None, pub is_toggled: bool = false }
 
 /// How much of a window it takes. It never covers more than half.
-pub fn Sidebar.width(s: Sidebar, window_w: f32) -> f32 {
-    if s.is_shut { return s.shut_w }
-    std.f32.max(s.least, std.f32.min(s.w, std.f32.min(s.most, window_w / 2.0)))
+pub fn Sidebar.width(s: Sidebar, window_w: f32) -> f32 { std.f32.floor(s.shut_w + (s.open_width(window_w) - s.shut_w) * s.openness()) }
+/// How wide it is when open. Lay out what it holds this wide, so nothing moves while it slides.
+pub fn Sidebar.open_width(s: Sidebar, window_w: f32) -> f32 { std.f32.max(s.least, std.f32.min(s.w, std.f32.min(s.most, window_w / 2.0))) }
+priv fn Sidebar.openness(s: Sidebar) -> f32 { s.open ?? (if s.is_shut { 0.0 } else { 1.0 }) }
+/// Whether what it holds shows, which it still does while it shuts.
+pub fn Sidebar.has_room(s: Sidebar) -> bool { s.openness() > 0.0 }
+pub fn Sidebar.is_sliding(s: Sidebar) -> bool { s.openness() != (if s.is_shut { 0.0f32 } else { 1.0f32 }) }
+
+/// Shuts or opens it with a slide.
+pub fn Sidebar.toggle(mut s: Sidebar) {
+    s.is_shut = !s.is_shut
+    s.is_toggled = s.open is .Some(_)
+}
+/// Moves a slide on. Call it before drawing, on every frame while `is_sliding`. Only `toggle` slides: a drag, a kept state and reduced motion switch at once. True when it has to be drawn again.
+pub fn Sidebar.tick(mut s: Sidebar, now_ns: u64, is_reduced: bool) -> bool {
+    let to: f32 = if s.is_shut { 0.0 } else { 1.0 }
+    let track = s.slide ?? ui.motion.Track.rest(to)
+    if is_reduced || s.grab is .Some(_) { track.snap(to) } else if track.target() != to {
+        if s.is_toggled { track.retarget(to, .Spring(ui.motion.SETTLE.enter), now_ns) } else { track.snap(to) }
+    }
+    s.is_toggled = false
+    let was = s.openness()
+    // A spring can pass its end by a hair.
+    s.open = .Some(std.f32.max(0.0, std.f32.min(1.0, track.sample(now_ns).x)))
+    s.slide = .Some(track)
+    s.openness() != was
 }
 /// Whether its edge can be grabbed here.
-pub fn Sidebar.on_edge(s: Sidebar, x: f32, window_w: f32) -> bool { let past = x - s.width(window_w); past >= -3.0 && past <= 4.0 }
+pub fn Sidebar.on_edge(s: Sidebar, x: f32, window_w: f32) -> bool { let past = x - s.width(window_w); !s.is_sliding() && past >= -3.0 && past <= 4.0 }
 
 /// Takes hold of the edge. False anywhere else.
 pub fn Sidebar.down(mut s: Sidebar, x: f32, window_w: f32) -> bool {
@@ -55,7 +80,7 @@ pub fn Sidebar.restore(mut s: Sidebar, text: str) {
 }
 
 /// Draws it with its button at the top left. `toggle` is sent when that is pressed. A dot on a shut one says there is something to see.
-/// Draw what it holds next, from 48 points down, unless it is shut.
+/// Draw what it holds next, from 48 points down, if it `has_room`, and then `sidebar_fade`.
 pub fn Paper.sidebar<Msg>(mut p: Paper<Msg>, window: Spot, own: Sidebar, has_news: bool, move toggle: Msg) {
     let at = spot(window.x, window.y, own.width(window.w), window.h)
     p.open(at)
@@ -65,4 +90,11 @@ pub fn Paper.sidebar<Msg>(mut p: Paper<Msg>, window: Spot, own: Sidebar, has_new
     let button = spot(at.x + 12.0, at.y + 12.0, 28.0, 28.0)
     p.icon_button(button, IconButton { label: if own.is_shut { "Open sidebar" } else { "Close sidebar" }, icon: PANEL.clone() }, move toggle)
     if own.is_shut && has_news { p.block(spot(button.x + 21.0, button.y + 1.0, 6.0, 6.0), RED, 3.0) }
+}
+/// Fades what the sidebar holds while it slides.
+pub fn Paper.sidebar_fade<Msg>(mut p: Paper<Msg>, window: Spot, own: Sidebar) {
+    if !own.is_sliding() { return }
+    let at = spot(window.x, window.y + 48.0, own.width(window.w), window.h - 48.0)
+    p.open(at)
+    p.shade(at, FILL, 1.0 - own.openness())
 }
