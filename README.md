@@ -2,7 +2,7 @@
 
 Components for Blood apps, black and white, drawn by the app itself. The same component code runs in a browser and in a native window.
 
-- `ui`: the components: buttons, segments, navs, fields, dropdown, searchable list, data grid, line charts, detail card, dialog, drawer, tooltip, scrolling, rows and columns. Each can draw itself while it loads.
+- `ui`: the components: buttons, segments, navs, fields, dropdown, searchable list, data grid, line charts, detail card, dialog, drawer, sidebar, tooltip, scrolling, rows and columns. Each can draw itself while it loads.
 - `web`: the browser host: keys, clipboard, touch, links and downloads
 - `desktop`: what a native window supplies
 - `gallery`, `gallery-web`, `gallery-desktop`: every component with made-up data, in a browser and in a window

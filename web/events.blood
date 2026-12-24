@@ -25,3 +25,5 @@ pub const PREPARE: u32 = 18
 pub const PREPARED: u32 = 19
 /// The theme picked last time, 1 for dark. Ask with "theme" to change and remember it.
 pub const THEME: u32 = 20
+/// What the app asked to "remember" last time, such as how wide a sidebar is.
+pub const REMEMBERED: u32 = 21

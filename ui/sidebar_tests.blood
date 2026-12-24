@@ -1,0 +1,49 @@
+/// Dragging, shutting and keeping the sidebar.
+namespace nako.ui
+
+test "the edge follows the pointer from where it was grabbed" {
+    let s = Sidebar { w: 200.0 }
+    assert s.down(202.0, 1200.0)
+    let _ = s.move_to(262.0, 1200.0)
+    assert s.width(1200.0) == 260.0
+    assert s.up()
+    let _ = s.move_to(400.0, 1200.0)
+    assert s.width(1200.0) == 260.0
+}
+test "a drag stops at the narrowest, then shuts, and comes back out" {
+    let s = Sidebar { w: 200.0 }
+    assert s.down(200.0, 1200.0)
+    let _ = s.move_to(140.0, 1200.0)
+    assert s.width(1200.0) == 160.0
+    let _ = s.move_to(60.0, 1200.0)
+    assert s.is_shut
+    let _ = s.move_to(240.0, 1200.0)
+    assert s.width(1200.0) == 240.0
+}
+test "one dragged shut opens as wide as it was" {
+    let s = Sidebar { w: 290.0 }
+    assert s.down(290.0, 1200.0)
+    let _ = s.move_to(170.0, 1200.0)
+    let _ = s.move_to(60.0, 1200.0)
+    let _ = s.up()
+    s.is_shut = false
+    assert s.width(1200.0) == 290.0
+}
+test "a press away from the edge doesn't grab it" {
+    let s = Sidebar { w: 200.0 }
+    assert !s.down(150.0, 1200.0)
+}
+test "it takes at most half of a small window, and keeps its width for a larger one" {
+    let s = Sidebar { w: 380.0 }
+    assert s.width(700.0) == 350.0
+    assert s.width(1200.0) == 380.0
+}
+test "a kept width and shut state come back" {
+    let s = Sidebar { w: 260.0, is_shut: true }
+    let next = Sidebar {}
+    next.restore(s.saved())
+    assert next.is_shut
+    assert next.w == 260.0
+    next.restore("nonsense")
+    assert next.w == 260.0
+}

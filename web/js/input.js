@@ -2,7 +2,7 @@
 import { app } from './app.js'
 import { picture } from './blood-render.js'
 
-const KIND = { key: 1, wheel: 2, down: 3, move: 4, up: 5, copy: 6, paste: 7, reply: 8, address: 9, focus: 10, run: 11, id: 12, size: 13, cut: 14, leave: 15, hint: 16, soon: 17, prepare: 18, prepared: 19, theme: 20 }
+const KIND = { key: 1, wheel: 2, down: 3, move: 4, up: 5, copy: 6, paste: 7, reply: 8, address: 9, focus: 10, run: 11, id: 12, size: 13, cut: 14, leave: 15, hint: 16, soon: 17, prepare: 18, prepared: 19, theme: 20, remembered: 21 }
 const encoder = new TextEncoder(), decoder = new TextDecoder()
 
 export function connect(e, handle) {
@@ -45,6 +45,7 @@ export function connect(e, handle) {
       else if (kind === 'cursor') document.getElementById('surface').style.cursor = where
       else if (kind === 'again') again()
       else if (kind === 'theme') { wear(where); try { localStorage.setItem(themeKey, where) } catch {} }
+      else if (kind === 'remember') { try { localStorage.setItem(viewKey, body) } catch {} }
       else if (kind === 'soon') requestAnimationFrame(() => setTimeout(() => { tell(KIND.soon, 0, Number(tag)); done() }))
       else if (kind === 'prepare') idle(() => { tell(KIND.prepare, 0, Number(tag)); serve() })
       else if (kind === 'warm') warm(Number(tag), JSON.parse(body))
@@ -85,7 +86,7 @@ export function connect(e, handle) {
     idle(step)
   }
   /** The page's own CSS follows `data-theme`, for fields and what is around the canvas. */
-  const themeKey = `${app.keep}-theme`
+  const themeKey = `${app.keep}-theme`, viewKey = `${app.keep}-view`
   const wear = name => { document.documentElement.dataset.theme = name; document.documentElement.style.colorScheme = name }
   let hinting = 0
   /** Repeats the last move on the next frame, for a drag that holds still past an edge. */
@@ -274,6 +275,8 @@ export function connect(e, handle) {
     size()
     const worn = localStorage.getItem(themeKey)
     if (worn) { wear(worn); tell(KIND.theme, 0, worn === 'dark' ? 1 : 0) }
+    const view = localStorage.getItem(viewKey)
+    if (view) tell(KIND.remembered, 0, 0, 0, 0, 0, view)
     tell(KIND.id, 0, 0, 0, 0, 0, crypto.randomUUID())
     tell(KIND.address, 0, 0, 0, 0, 0, address())
     serve()

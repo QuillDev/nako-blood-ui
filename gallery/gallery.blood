@@ -26,11 +26,16 @@ pub struct Gallery {
     /// Where in ACCENTS the accent is. The first leaves the theme its own.
     pub accent: u64 = 0
     pub is_dragging: bool = false
+    pub side: nako.ui.Sidebar = nako.ui.Sidebar {}
+    /// Where each of SECTIONS starts on the page.
+    pub tops: Vec<f32> = []
     pub grid: Option<nako.ui.Grid<Msg>> = .None
     pub page_h: f32 = 0.0
 }
 
 pub const ROWS: [(str, f64, f64); 6] = [("Apples", 120.0, 0.42), ("Bananas", 80.0, 0.18), ("Cherries", 45.0, 0.12), ("Dates", 30.0, 0.1), ("Elderberries", 12.0, 0.08), ("Figs", 64.0, 0.1)]
+
+pub const SECTIONS: [str; 4] = ["Buttons and picks", "Fields", "Grid and chart", "Detail card"]
 
 pub const ACCENTS: [(str, u32); 5] = [("Black and white", 0u32), ("Blue", 0x2563ebu32), ("Green", 0x16a34au32), ("Orange", 0xf97316u32), ("Pink", 0xec4899u32)]
 
@@ -58,6 +63,11 @@ pub fn Gallery.on(mut g: Gallery, msg: Msg) {
             "accent 2" => { g.accent = 2 }
             "accent 3" => { g.accent = 3 }
             "accent 4" => { g.accent = 4 }
+            "side" => { g.side.is_shut = !g.side.is_shut }
+            "section 0" => g.jump(0)
+            "section 1" => g.jump(1)
+            "section 2" => g.jump(2)
+            "section 3" => g.jump(3)
             "loading" => { g.is_loading = !g.is_loading }
             "tab 0" => { g.tab = 0 }
             "tab 1" => { g.tab = 1 }
@@ -67,6 +77,8 @@ pub fn Gallery.on(mut g: Gallery, msg: Msg) {
     g.compose()
 }
 
+priv fn Gallery.jump(mut g: Gallery, i: u64) { if i < g.tops.len() { g.scroll.set("page", nako.ui.Offset { x: 0.0, y: g.tops[i] }) } }
+
 priv fn Gallery.head(mut g: Gallery, c: nako.ui.Spot, text: str) { g.paper.write(c, text, nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD }) }
 
 pub fn Gallery.compose(mut g: Gallery) {
@@ -75,8 +87,11 @@ pub fn Gallery.compose(mut g: Gallery) {
     g.scroll.areas = []
     g.paper.open(full)
     g.paper.block(full, nako.ui.PAPER, 0.0)
-    let moved = g.scroll.area("page", full, 0.0, g.page_h)
-    let page = nako.ui.Column { at: nako.ui.spot(24.0, 16.0 - moved.y, full.w - 48.0, full.h), gap: 16.0 }
+    let side_w = g.side.width(full.w)
+    let room = nako.ui.spot(side_w, 0.0, full.w - side_w, full.h)
+    let moved = g.scroll.area("page", room, 0.0, g.page_h)
+    let page = nako.ui.Column { at: nako.ui.spot(room.x + 24.0, 16.0 - moved.y, room.w - 48.0, full.h), gap: 16.0 }
+    g.tops = []
     let bar = nako.ui.Row { at: page.next(36.0) }
     g.paper.write(bar.next(360.0), "Nako Blood UI gallery, made-up data", nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD })
     g.paper.button(bar.next(120.0), nako.ui.Button { label: if g.is_loading { "Show data" } else { "Show loading" } }, press("loading"))
@@ -92,6 +107,7 @@ pub fn Gallery.compose(mut g: Gallery) {
     g.paper.is_loading = g.is_loading
 
     let title = page.next(24.0)
+    g.tops.push(title.y + moved.y - 16.0)
     g.head(title, "Buttons and picks")
     let row = nako.ui.Row { at: page.next(36.0), gap: 12.0 }
     g.paper.button(row.next(110.0), nako.ui.Button { label: "Main", kind: .Main }, press("main"))
@@ -107,6 +123,7 @@ pub fn Gallery.compose(mut g: Gallery) {
     g.paper.write(row.next(120.0), "${g.presses} presses", nako.ui.Type { size: 14.0, ink: nako.ui.GREY })
 
     title = page.next(24.0)
+    g.tops.push(title.y + moved.y - 16.0)
     g.head(title, "Fields")
     let fields = nako.ui.Row { at: page.next(32.0), gap: 12.0 }
     g.paper.number_field(fields.next(140.0), nako.ui.NumberField { key: "price", label: "Price", text: "12.50", full: "12.5", unit: "$" })
@@ -119,6 +136,7 @@ pub fn Gallery.compose(mut g: Gallery) {
     let both = nako.ui.Row { at: page.next(300.0), gap: 40.0 }
     let half = (page.at.w - 40.0) / 2.0
     let left = both.next(half)
+    g.tops.push(left.y + moved.y - 16.0)
     g.head(nako.ui.spot(left.x, left.y, half, 24.0), "Data grid")
     g.table(nako.ui.spot(left.x, left.y + 36.0, half, 260.0))
     let right = both.next(half)
@@ -136,6 +154,7 @@ pub fn Gallery.compose(mut g: Gallery) {
     }
 
     title = page.next(24.0)
+    g.tops.push(title.y + moved.y - 16.0)
     g.head(title, "Detail card")
     if !g.is_loading {
         let card = nako.ui.Detail {
@@ -149,6 +168,8 @@ pub fn Gallery.compose(mut g: Gallery) {
     }
     g.page_h = page.height() + 32.0
     g.paper.is_loading = false
+    g.paper.sidebar(full, g.side, false, press("side"))
+    if !g.side.is_shut { for i in 0..SECTIONS.len() { g.paper.nav_item(nako.ui.spot(8.0, 52.0 + i.to_f32() * 36.0, side_w - 16.0, 32.0), nako.ui.NavItem { label: SECTIONS[i].clone(), size: 13.0, pad: 12.0 }, press("section ${i}")) } }
     g.paper.is_still = false
     if g.over == "list" { g.open_list(from) }
     if g.over == "dialog" { g.open_dialog() }
@@ -203,6 +224,7 @@ priv fn Gallery.open_dialog(mut g: Gallery) {
 /// Presses on a cell select it, and dragging goes on from there. Buttons and fields take their own.
 pub fn Gallery.down(mut g: Gallery, x: f32, y: f32, extends: bool, is_finger: bool) -> bool {
     if g.over.len() > 0 { return false }
+    if !is_finger && g.side.down(x, g.window.w) { return true }
     for one in g.paper.buttons { if one.has(x, y) { return false } }
     for one in g.paper.fields { if one.at.has(x, y) { return false } }
     let slot = g.slot_at(x, y)
@@ -219,11 +241,19 @@ pub fn Gallery.move_to(mut g: Gallery, x: f32, y: f32) {
     g.pointer_x = x
     g.pointer_y = y
     g.list.has_moved = true
-    if !g.is_dragging { return }
+    let is_held = g.side.grab is .Some(_)
+    if g.over.len() == 0 { let _ = g.side.move_to(x, g.window.w) }
+    if is_held || !g.is_dragging { return }
     if g.slot_at(x, y) is .Some(to) {
         let active = if g.selection is .Some(own) { own.active } else { to }
         g.selection = .Some(nako.ui.Selection { grid: "fruit", active, head: to, is_dragging: true, problem: "" })
     }
+}
+
+/// Ends a drag.
+pub fn Gallery.up(mut g: Gallery) {
+    g.is_dragging = false
+    let _ = g.side.up()
 }
 
 priv fn Gallery.slot_at(g: Gallery, x: f32, y: f32) -> Option<nako.ui.Slot> { if g.grid is .Some(grid) { grid.slot_at(g.scroll.offset("fruit"), x, y) } else { .None } }

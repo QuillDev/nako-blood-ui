@@ -1,7 +1,7 @@
 /// The gallery in a browser. The pages are the same ones the native window shows.
 namespace gallery.web
 
-pub struct App { pub g: gallery.Gallery = gallery.Gallery { has_host_marks: true }, pub text: ui.TextSizes = ui.TextSizes {}, pub is_dirty: bool = true, pub asks: Vec<nako.web.Ask> = [] }
+pub struct App { pub g: gallery.Gallery = gallery.Gallery { has_host_marks: true }, pub text: ui.TextSizes = ui.TextSizes {}, pub is_dirty: bool = true, pub asks: Vec<nako.web.Ask> = [], pub side: str = "", pub cursor: str = "" }
 
 impl ui.App<gallery.Msg> for App {
     fn draw(s: App, mut v: ui.View<gallery.Msg>) { s.g.paper.show(mut v, { (key: str, text: str) -> gallery.Msg => gallery.Msg.Typed { key: key.clone(), text: text.clone() } }) }
@@ -9,9 +9,26 @@ impl ui.App<gallery.Msg> for App {
         let (before, was_dark) = (s.g.over.clone(), s.g.is_dark)
         s.g.on(msg.clone())
         s.is_dirty = true
+        s.remember()
         if s.g.is_dark != was_dark { s.asks.push(nako.web.Ask { kind: "theme", at: if s.g.is_dark { "dark" } else { "light" } }) }
         if s.g.over == "list" && before != "list" { s.asks.push(nako.web.Ask { kind: "focus", at: "Search list" }) }
     }
+}
+
+/// Keeps the sidebar's width once it changes.
+priv fn App.remember(mut s: App) {
+    let now = s.g.side.saved()
+    if now == s.side { return }
+    s.side = now.clone()
+    s.asks.push(nako.web.Ask { kind: "remember", body: now })
+}
+
+/// Shows that the sidebar's edge can be dragged.
+priv fn App.point(mut s: App) {
+    let own = if s.g.side.grab is .Some(_) || s.g.side.is_near { "col-resize" } else { "" }
+    if own == s.cursor { return }
+    s.cursor = own.clone()
+    s.asks.push(nako.web.Ask { kind: "cursor", at: own })
 }
 
 pub fn App.compose(mut s: App) {
@@ -31,11 +48,13 @@ pub fn App.event(mut s: App, kind: u32, mods: u32, a: f32, b: f32, c: f32, d: f3
         nako.web.WHEEL => s.g.scroll.wheel(a, b, c, d)
         nako.web.DOWN => s.g.down(a, b, (mods & 2u32) != 0u32, d > 0.0)
         nako.web.MOVE => { s.g.move_to(a, b); true }
-        nako.web.UP => { s.g.is_dragging = false; true }
+        nako.web.UP => { s.g.up(); s.remember(); true }
         nako.web.LEAVE => { s.g.move_to(-1.0, -1.0); true }
         nako.web.KEY => { let cut = text.find("\n") ?? text.len(); s.g.key(text[0..cut].clone(), (mods & 2u32) != 0u32, a > 0.0, b > 0.0) }
         nako.web.COPY => { let own = s.g.copied(); if own.len() > 0 { s.asks.push(nako.web.Ask { kind: "copy", body: own }); true } else { false } }
+        nako.web.REMEMBERED => { s.g.side.restore(text); s.side = s.g.side.saved(); true }
         _ => false
     }
+    s.point()
     if used { s.is_dirty = true; 1u32 } else { 0u32 }
 }

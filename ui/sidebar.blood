@@ -1,0 +1,68 @@
+/// A bar down the left edge. Its right edge drags to resize it, and a button shuts and opens it.
+namespace nako.ui
+
+priv const PANEL: str = "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M9 3v18"
+
+/// How wide it is and whether it is shut, which an app can keep. `grab` is how far from the edge a drag took hold, and `was` how wide it was then.
+pub struct Sidebar { pub w: f32 = 200.0, pub is_shut: bool = false, pub least: f32 = 160.0, pub most: f32 = 400.0, pub shut_w: f32 = 52.0, pub grab: Option<f32> = .None, pub was: f32 = 200.0, pub is_near: bool = false }
+
+/// How much of a window it takes. It never covers more than half.
+pub fn Sidebar.width(s: Sidebar, window_w: f32) -> f32 {
+    if s.is_shut { return s.shut_w }
+    std.f32.max(s.least, std.f32.min(s.w, std.f32.min(s.most, window_w / 2.0)))
+}
+/// Whether its edge can be grabbed here.
+pub fn Sidebar.on_edge(s: Sidebar, x: f32, window_w: f32) -> bool { let past = x - s.width(window_w); past >= -3.0 && past <= 4.0 }
+
+/// Takes hold of the edge. False anywhere else.
+pub fn Sidebar.down(mut s: Sidebar, x: f32, window_w: f32) -> bool {
+    if !s.on_edge(x, window_w) { return false }
+    s.grab = .Some(x - s.width(window_w))
+    s.was = s.w
+    true
+}
+/// Follows a drag, and shuts it when dragged well under its narrowest. It opens again as wide as before the drag. True when it has to be drawn again.
+pub fn Sidebar.move_to(mut s: Sidebar, x: f32, window_w: f32) -> bool {
+    let .Some(grab) = s.grab else {
+        let is_near = s.on_edge(x, window_w)
+        let is_new = is_near != s.is_near
+        s.is_near = is_near
+        return is_new
+    }
+    let to = x - grab
+    s.is_shut = to < (s.shut_w + s.least) / 2.0
+    s.w = if s.is_shut { s.was } else { std.f32.floor(std.f32.max(s.least, std.f32.min(to, std.f32.min(s.most, window_w / 2.0)))) }
+    true
+}
+/// Lets go. True when a drag ended.
+pub fn Sidebar.up(mut s: Sidebar) -> bool {
+    let was = s.grab is .Some(_)
+    s.grab = .None
+    if was { s.is_near = false }
+    was
+}
+
+/// What to keep between visits.
+pub fn Sidebar.saved(s: Sidebar) -> str { "${s.w.to_u64()} ${if s.is_shut { "shut" } else { "open" }}" }
+/// Puts back what `saved` gave. Anything else changes nothing.
+pub fn Sidebar.restore(mut s: Sidebar, text: str) {
+    let parts = text.split(" ")
+    if parts.len() != 2 { return }
+    let w = std.num.parse_u64(parts[0]) ?? 0u64
+    if w == 0 { return }
+    s.w = std.f32.max(s.least, std.f32.min(w.to_f32(), s.most))
+    s.is_shut = parts[1] == "shut"
+}
+
+/// Draws it with its button at the top left. `toggle` is sent when that is pressed. A dot on a shut one says there is something to see.
+/// Draw what it holds next, from 48 points down, unless it is shut.
+pub fn Paper.sidebar<Msg>(mut p: Paper<Msg>, window: Spot, own: Sidebar, has_news: bool, move toggle: Msg) {
+    let at = spot(window.x, window.y, own.width(window.w), window.h)
+    p.open(at)
+    p.block(at, FILL, 0.0)
+    let is_held = own.grab is .Some(_)
+    if is_held || (own.is_near && !p.is_still) { p.block(spot(at.x + at.w - 2.0, at.y, 2.0, at.h), PALE, 0.0) }
+    let button = spot(at.x + 12.0, at.y + 12.0, 28.0, 28.0)
+    p.icon_button(button, IconButton { label: if own.is_shut { "Open sidebar" } else { "Close sidebar" }, icon: PANEL.clone() }, move toggle)
+    if own.is_shut && has_news { p.block(spot(button.x + 21.0, button.y + 1.0, 6.0, 6.0), RED, 3.0) }
+}
