@@ -128,12 +128,6 @@ export function connect(e, handle) {
   const typing = target => target instanceof HTMLInputElement
   addEventListener('keydown', v => {
     if (v.isComposing) return
-    // Steps over a comma, so the key removes the digit beyond it.
-    if (isNumber(v.target) && v.target.selectionStart === v.target.selectionEnd) {
-      const { selectionStart: at, value } = v.target
-      if (v.key === 'Backspace' && value[at - 1] === ',') v.target.setSelectionRange(at - 1, at - 1)
-      if (v.key === 'Delete' && value[at] === ',') v.target.setSelectionRange(at + 1, at + 1)
-    }
     const quick = v.timeStamp - lastKey < 700 ? 1 : 0
     lastKey = v.timeStamp
     // A focused button's name goes along, so an app can tell a list's button from the rest.
@@ -141,6 +135,13 @@ export function connect(e, handle) {
     const used = tell(KIND.key, mods(v), typing(v.target) ? 1 : 0, quick, 0, 0, `${v.key}\n${on}`)
     if (used) { v.preventDefault(); v.stopImmediatePropagation() }
     done()
+    if (used) return
+    // Steps over a comma, so the key removes the digit beyond it. Drawing puts the caret back, so this comes last.
+    if (isNumber(v.target) && v.target.selectionStart === v.target.selectionEnd) {
+      const { selectionStart: at, value } = v.target
+      if (v.key === 'Backspace' && value[at - 1] === ',') v.target.setSelectionRange(at - 1, at - 1)
+      if (v.key === 'Delete' && value[at] === ',') v.target.setSelectionRange(at + 1, at + 1)
+    }
   }, true)
   addEventListener('wheel', v => {
     if (v.ctrlKey || v.metaKey) return
