@@ -1,0 +1,13 @@
+@font-face { font-family: "Inter Variable"; font-weight: 100 900; src: url("inter.woff2") format("woff2"); }
+:root { --ink: #000; --paper: #fff; }
+:root[data-theme="dark"] { --ink: #fff; --paper: #0a0a0a; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); overflow: hidden; overscroll-behavior: none; }
+#surface { position: fixed; inset: 0; touch-action: none; }
+:is(#access, #access-overlay) input { font: 14px "Inter Variable", system-ui !important; color: var(--ink) !important; caret-color: var(--ink) !important; text-align: right; }
+/* Words read from the left. Numbers sit against their unit. */
+:is(#access, #access-overlay) input:is([aria-label="Name"], [aria-label^="Search"]) { text-align: left; }
+:is(#access, #access-overlay) button:focus-visible { outline-color: var(--ink) !important; }
+/* At rest the component draws the value, so the field's own text only shows while it is typed in. */
+:is(#access, #access-overlay) input:not(:focus) { color: transparent !important; }
+:is(#access, #access-overlay) input:focus-visible { outline: none !important; }
+#error { padding: 16px; font: 14px system-ui, sans-serif; }

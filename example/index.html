@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Nako Blood UI</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="page.css" />
+    <script type="module">
+      await Promise.all([400, 500, 600, 700].map(weight => document.fonts.load(`${weight} 13px "Inter Variable"`)))
+      await import('./host.js')
+    </script>
+  </head>
+  <body><div id="surface"><canvas id="back"></canvas><canvas id="labels"></canvas><div id="access"></div></div><p id="error" role="alert" hidden></p></body>
+</html>
