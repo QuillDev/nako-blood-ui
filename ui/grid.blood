@@ -20,7 +20,7 @@ pub struct Cell<Msg> {
     pub label: str = ""
     pub full: str = ""
     pub face: u8 = 0u8
-    pub ink: u32 = 0u32
+    pub ink: u32 = 0x1000000u32
     pub is_left: bool = false
     pub indent: f32 = 0.0
     /// More room at the right.
@@ -234,7 +234,7 @@ pub fn Paper.grid<Msg: std.Clone>(mut p: Paper<Msg>, g: Grid<Msg>, at: Offset, s
         for row in (if is_head { 0 } else { heads })..(if is_head { heads } else { rows }) {
             let line = g.spot(at, row, 0)
             if line.y >= pane.y + pane.h || line.y + line.h <= pane.y { continue }
-            if is_pinned || is_head { p.block(spot(pane.x, line.y, pane.w, line.h), WHITE, 0.0) }
+            if is_pinned || is_head { p.block(spot(pane.x, line.y, pane.w, line.h), PAPER, 0.0) }
             for column in (if is_pinned { 0 } else { pinned })..(if is_pinned { pinned } else { columns }) {
                 let own = g.spot(at, row, column)
                 if own.x >= pane.x + pane.w || own.x + own.w <= pane.x { continue }
@@ -242,7 +242,7 @@ pub fn Paper.grid<Msg: std.Clone>(mut p: Paper<Msg>, g: Grid<Msg>, at: Offset, s
                 p.cell(g, own, c, row, column)
                 if selected is .Some(b) {
                     let is_active = active.row == row && active.column == column
-                    if is_active { p.outline(own, INK, 2.0); p.outline(spot(own.x + 2.0, own.y + 2.0, own.w - 4.0, own.h - 4.0), WHITE, 1.0) } else if row >= b.top && row <= b.bottom && column >= b.left && column <= b.right { p.shade(own, 0x808080u32, 0.2) }
+                    if is_active { p.outline(own, ACCENT, 2.0); p.outline(spot(own.x + 2.0, own.y + 2.0, own.w - 4.0, own.h - 4.0), PAPER, 1.0) } else if row >= b.top && row <= b.bottom && column >= b.left && column <= b.right { p.shade(own, 0x808080u32, 0.2) }
                 }
             }
             let rule = g.rules[row]
@@ -280,7 +280,7 @@ priv fn Paper.cell<Msg: std.Clone>(mut p: Paper<Msg>, g: Grid<Msg>, at: Spot, c:
     if c.button is .Some(own_button) {
         let w = p.text.width(own_button.text, MEDIUM, 12.0) + 18.0
         let button = spot(at.x + at.w - w - 12.0, at.y + (at.h - 24.0) / 2.0, w, 24.0)
-        p.frame(button, WHITE, LINE, 12.0)
+        p.frame(button, PAPER, LINE, 12.0)
         p.write(button, own_button.text, Type { size: 12.0, face: MEDIUM, ink: INK, align: .Center })
         p.press(button, own_button.text, 12.0, false, .Some(INK), own_button.msg.clone())
     }

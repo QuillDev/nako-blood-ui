@@ -131,7 +131,7 @@ pub fn Paper.list<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, key: str, rows: [
             let face = if one.is_current && look.marks_current { SEMIBOLD } else { REGULAR }
             let room = own.x + own.w - x - 34.0
             if one.lines > 1 { let _ = p.paragraph(x, y + (tall - one.lines.to_f32() * 20.0) / 2.0, room, one.label, Type { size: 14.0, face }, 20.0) } else { let text = p.short(one.label, 14.0, face, room); p.write(spot(x, y, own.w, tall), text, Type { size: 14.0, face }) }
-            if one.is_current { p.icon(spot(own.x + own.w - 26.0, y + (tall - 16.0) / 2.0, 16.0, 16.0), TICK, INK) }
+            if one.is_current { p.icon(spot(own.x + own.w - 26.0, y + (tall - 16.0) / 2.0, 16.0, 16.0), TICK, ACCENT) }
             p.press(own, one.label, 11.0, one.is_current, .None, one.msg.clone())
         }
         y += tall

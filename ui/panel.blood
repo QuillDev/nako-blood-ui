@@ -17,13 +17,13 @@ pub fn Paper.answers<Msg: std.Clone>(mut p: Paper<Msg>, right_at: f32, y: f32, h
 /// A panel from the left edge. Draw what it holds next.
 pub fn Paper.drawer<Msg>(mut p: Paper<Msg>, at: Spot) {
     p.open(at)
-    p.block(spot(at.x - 30.0, at.y, at.w + 30.0, at.h), WHITE, 30.0)
+    p.block(spot(at.x - 30.0, at.y, at.w + 30.0, at.h), PAPER, 30.0)
 }
 
 /// Figures about what is selected, in a dark pill at the window's bottom right.
 pub fn Paper.status<Msg>(mut p: Paper<Msg>, window: Spot, words: [str]) {
     if words.len() == 0 { return }
-    let look = Type { size: 12.0, ink: WHITE }
+    let look = Type { size: 12.0, ink: PAPER }
     let w = 12.0f32
     for one in words { w += p.width(one, look) + 16.0 }
     let at = spot(window.w - 12.0 - w, window.h - 40.0, w, 28.0)

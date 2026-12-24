@@ -82,7 +82,7 @@ pub fn Paper.small_chart<Msg>(mut p: Paper<Msg>, at: Spot, own: SmallChart) {
     let room = spot(at.x, at.y, at.w - label - 8.0, at.h)
     p.block(spot(room.x, room.y + room.h - 0.5, room.w, 1.0), LINE, 0.0)
     if own.before is .Some(before) { p.path(room, 1.5, "", line_path(before, own.top, room.w, room.h), PALE) }
-    p.path(room, 1.5, "", line_path(own.values, own.top, room.w, room.h), INK)
+    p.path(room, 1.5, "", line_path(own.values, own.top, room.w, room.h), ACCENT)
     p.write(spot(at.x + at.w - label, at.y - 1.0, label, 14.0), own.top_text, Type { size: 12.0, ink: GREY, align: .Right })
 }
 
@@ -118,13 +118,13 @@ pub fn Paper.line_chart<Msg>(mut p: Paper<Msg>, at: Spot, own: LineChart) {
         p.write(spot(if mark.0 + 1.0 > count.to_f32() / 2.0 { x - w - 6.0 } else { x + 6.0 }, at.y + 4.0, w + 4.0, 16.0), mark.1, small)
     }
     if own.before is .Some(before) { p.path(at, 2.0, "", line_path(before, own.top, at.w, at.h), PALE) }
-    p.path(at, 2.0, "", line_path(own.values, own.top, at.w, at.h), INK)
+    p.path(at, 2.0, "", line_path(own.values, own.top, at.w, at.h), ACCENT)
     for i in 0..count {
         let is_here = if own.pointed is .Some(one) { one == i } else { false }
         let is_set = if i < own.set.len() { own.set[i] } else { false }
         let size: f32 = if is_here { 12.0 } else if is_set { 8.0 } else { 4.0 }
         let (x, y) = (at.x + i.to_f32() / last * at.w, at.y + (1.0 - own.values[i] / own.top).to_f32() * at.h)
-        p.block(spot(x - size / 2.0, y - size / 2.0, size, size), INK, size / 2.0)
+        p.block(spot(x - size / 2.0, y - size / 2.0, size, size), ACCENT, size / 2.0)
     }
     for one in own.ticks { p.write(spot(at.x + one.0.to_f32() / last * at.w - 20.0, at.y + at.h + 6.0, 40.0, 16.0), one.1, Type { align: .Center, ..small }) }
     p.write(spot(at.x, at.y + at.h + 28.0, at.w, 16.0), own.axis, Type { align: .Center, ..small })
@@ -139,5 +139,5 @@ pub fn Paper.chart_tag<Msg>(p: Paper<Msg>, at: Spot, own: LineChart, index: u64,
 /// Draws a value in a dark pill.
 pub fn Paper.tag<Msg>(mut p: Paper<Msg>, at: Spot, text: str) {
     p.block(at, INK, 10.0)
-    p.write(at, text, Type { size: 12.0, ink: WHITE, align: .Center })
+    p.write(at, text, Type { size: 12.0, ink: PAPER, align: .Center })
 }

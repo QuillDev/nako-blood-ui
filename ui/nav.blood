@@ -6,7 +6,7 @@ pub struct NavItem { pub label: str, pub is_on: bool = false, pub is_strong: boo
 
 pub fn Paper.nav_item<Msg>(mut p: Paper<Msg>, at: Spot, own: NavItem, move msg: Msg) {
     let radius = at.h / 2.0
-    if own.is_on { p.block(at, if own.is_strong { INK } else { FILL }, radius) }
+    if own.is_on { p.block(at, if own.is_strong { ACCENT } else { FILL }, radius) }
     let x = at.x + own.pad
     if own.picture is .Some(one) {
         let edge = (at.h - one.size) / 2.0
@@ -19,7 +19,7 @@ pub fn Paper.nav_item<Msg>(mut p: Paper<Msg>, at: Spot, own: NavItem, move msg: 
     }
     let is_white = own.is_on && own.is_strong
     let face = if own.is_strong { MEDIUM } else if own.is_on { SEMIBOLD } else { REGULAR }
-    p.write(spot(x, at.y, at.x + at.w - x, at.h), own.label, Type { size: own.size, face, ink: if is_white { WHITE } else if own.is_off { faded(INK) } else { INK } })
+    p.write(spot(x, at.y, at.x + at.w - x, at.h), own.label, Type { size: own.size, face, ink: if is_white { ON_ACCENT } else if own.is_off { faded(INK) } else { INK } })
     if own.is_off { return }
     p.press(at, own.label, radius, own.is_on, if is_white { Option<u32>.None } else { .Some(INK) }, move msg)
 }

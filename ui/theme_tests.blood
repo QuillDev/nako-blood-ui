@@ -1,0 +1,15 @@
+/// Which plain color each role gives.
+namespace nako.ui
+
+test "a plain color stays the same in every theme" {
+    assert Theme.light().rgb(0x336699u32) == 0x336699u32
+    assert Theme.dark().rgb(0x336699u32) == 0x336699u32
+}
+test "words on an accent are black on a light one and white on a dark one" {
+    assert Theme.dark().with_accent(0xfacc15u32).rgb(ON_ACCENT) == 0x000000u32
+    assert Theme.light().with_accent(0x1d4ed8u32).rgb(ON_ACCENT) == 0xffffffu32
+}
+test "something off is halfway to the page in either theme" {
+    assert Theme.light().rgb(faded(INK)) == 0x7f7f7fu32
+    assert Theme.dark().rgb(faded(INK)) == 0x848484u32
+}

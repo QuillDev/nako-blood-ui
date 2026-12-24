@@ -11,3 +11,4 @@ A copy of `ui`, `ui.web` and the packages they need, from Blood 0.0.19 (MIT, see
 - Each `package.blood` drops the hosts and tests that aren't here.
 - `web/surface.blood`, `web/js/window.js` and `web/js/host.js` give a field's input the room its style leaves beside the text.
 - `web/js/render.js` decodes pictures before they are drawn, and lets a host load one ahead of time.
+- `web/js/render.js` takes the color of loading bars from the app, and can fill a picture's shape with one color.

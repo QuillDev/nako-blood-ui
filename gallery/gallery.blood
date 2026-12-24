@@ -22,12 +22,22 @@ pub struct Gallery {
     pub search: str = ""
     pub typed: Option<nako.ui.Draft> = .None
     pub is_down: bool = true
+    pub is_dark: bool = false
+    /// Where in ACCENTS the accent is. The first leaves the theme its own.
+    pub accent: u64 = 0
     pub is_dragging: bool = false
     pub grid: Option<nako.ui.Grid<Msg>> = .None
     pub page_h: f32 = 0.0
 }
 
 pub const ROWS: [(str, f64, f64); 6] = [("Apples", 120.0, 0.42), ("Bananas", 80.0, 0.18), ("Cherries", 45.0, 0.12), ("Dates", 30.0, 0.1), ("Elderberries", 12.0, 0.08), ("Figs", 64.0, 0.1)]
+
+pub const ACCENTS: [(str, u32); 5] = [("Black and white", 0u32), ("Blue", 0x2563ebu32), ("Green", 0x16a34au32), ("Orange", 0xf97316u32), ("Pink", 0xec4899u32)]
+
+pub fn Gallery.theme(g: Gallery) -> nako.ui.Theme {
+    let own = if g.is_dark { nako.ui.Theme.dark() } else { nako.ui.Theme.light() }
+    if g.accent == 0 { own } else { own.with_accent(ACCENTS[g.accent].1) }
+}
 
 priv fn press(what: str) -> Msg { Msg.Press { what: what.clone() } }
 
@@ -41,6 +51,13 @@ pub fn Gallery.on(mut g: Gallery, msg: Msg) {
             "no" => { g.is_yes = false }
             "list" | "dialog" => { g.over = what.clone(); g.list.seeks = true; g.search = "" }
             "close" => { g.over = "" }
+            "light" => { g.is_dark = false }
+            "dark" => { g.is_dark = true }
+            "accent 0" => { g.accent = 0 }
+            "accent 1" => { g.accent = 1 }
+            "accent 2" => { g.accent = 2 }
+            "accent 3" => { g.accent = 3 }
+            "accent 4" => { g.accent = 4 }
             "loading" => { g.is_loading = !g.is_loading }
             "tab 0" => { g.tab = 0 }
             "tab 1" => { g.tab = 1 }
@@ -54,15 +71,24 @@ priv fn Gallery.head(mut g: Gallery, c: nako.ui.Spot, text: str) { g.paper.write
 
 pub fn Gallery.compose(mut g: Gallery) {
     let full = g.window
-    g.paper = nako.ui.Paper<Msg> { text: g.text.clone(), pointer_x: g.pointer_x, pointer_y: g.pointer_y, has_host_marks: g.has_host_marks, draft: g.typed.clone(), is_still: g.over.len() > 0 }
+    g.paper = nako.ui.Paper<Msg> { text: g.text.clone(), theme: g.theme(), pointer_x: g.pointer_x, pointer_y: g.pointer_y, has_host_marks: g.has_host_marks, draft: g.typed.clone(), is_still: g.over.len() > 0 }
     g.scroll.areas = []
     g.paper.open(full)
-    g.paper.block(full, nako.ui.WHITE, 0.0)
+    g.paper.block(full, nako.ui.PAPER, 0.0)
     let moved = g.scroll.area("page", full, 0.0, g.page_h)
     let page = nako.ui.Column { at: nako.ui.spot(24.0, 16.0 - moved.y, full.w - 48.0, full.h), gap: 16.0 }
     let bar = nako.ui.Row { at: page.next(36.0) }
     g.paper.write(bar.next(360.0), "Nako Blood UI gallery, made-up data", nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD })
     g.paper.button(bar.next(120.0), nako.ui.Button { label: if g.is_loading { "Show data" } else { "Show loading" } }, press("loading"))
+    let themes: [Msg; 2] = [press("light"), press("dark")]
+    g.paper.segments(bar.next(140.0), nako.ui.Segments { label: "Theme", words: ["Light", "Dark"], picked: if g.is_dark { 1 } else { 0 } }, themes)
+    for i in 0..ACCENTS.len() {
+        let at = bar.next(28.0).middle(28.0, 28.0)
+        let own = at.middle(20.0, 20.0)
+        if i == g.accent { g.paper.frame(at, nako.ui.PAPER, nako.ui.INK, 14.0) }
+        g.paper.block(own, if i == 0 { nako.ui.INK } else { ACCENTS[i].1 }, 10.0)
+        g.paper.press(at, "Accent: ${ACCENTS[i].0}", 14.0, i == g.accent, .None, press("accent ${i}"))
+    }
     g.paper.is_loading = g.is_loading
 
     let title = page.next(24.0)

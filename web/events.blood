@@ -23,3 +23,5 @@ pub const SOON: u32 = 17
 pub const PREPARE: u32 = 18
 /// What "warm" listed is ready to draw.
 pub const PREPARED: u32 = 19
+/// The theme picked last time, 1 for dark. Ask with "theme" to change and remember it.
+pub const THEME: u32 = 20

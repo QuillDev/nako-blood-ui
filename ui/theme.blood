@@ -1,0 +1,67 @@
+/// Colors by what they are for. An app sets a theme on its paper, and everything drawn follows it.
+/// A color is either one of the roles here or a plain 0xRRGGBB, which stays the same in every theme.
+namespace nako.ui
+
+pub const INK: u32 = 0x1000000u32
+pub const GREY: u32 = 0x1000001u32
+pub const PALE: u32 = 0x1000002u32
+pub const LINE: u32 = 0x1000003u32
+pub const FILL: u32 = 0x1000004u32
+pub const HOVER: u32 = 0x1000005u32
+/// The page itself, white in the light theme.
+pub const PAPER: u32 = 0x1000006u32
+pub const RED: u32 = 0x1000007u32
+/// What is picked or matters most, and words on it.
+pub const ACCENT: u32 = 0x1000008u32
+pub const ON_ACCENT: u32 = 0x1000009u32
+/// Shadows and the shade behind a dialog, dark in every theme.
+pub const SHADE: u32 = 0x000000u32
+priv const FADED: u32 = 0x2000000u32
+
+@derive(Copy)
+pub struct Theme {
+    pub ink: u32 = 0x000000u32
+    pub grey: u32 = 0x6b6b76u32
+    pub pale: u32 = 0xa1a1aau32
+    pub line: u32 = 0xebebebu32
+    pub fill: u32 = 0xf1f1f4u32
+    pub hover: u32 = 0xe4e4e7u32
+    pub paper: u32 = 0xffffffu32
+    pub red: u32 = 0xdc2626u32
+    pub accent: u32 = 0x000000u32
+    pub on_accent: u32 = 0xffffffu32
+    pub is_dark: bool = false
+}
+
+pub fn Theme.light() -> Theme { Theme {} }
+pub fn Theme.dark() -> Theme {
+    Theme { ink: 0xffffffu32, grey: 0xa1a1aau32, pale: 0x71717au32, line: 0x2a2a2eu32, fill: 0x1c1c1fu32, hover: 0x2c2c30u32, paper: 0x0a0a0au32, red: 0xf87171u32, accent: 0xffffffu32, on_accent: 0x0a0a0au32, is_dark: true }
+}
+
+priv fn channel(rgb: u32, shift: u32) -> f32 { ((rgb >> shift) & 255u32).to_f32() / 255.0 }
+priv fn linear(c: f32) -> f32 { if c <= 0.04045 { c / 12.92 } else { std.f64.pow(((c + 0.055) / 1.055).to_f64(), 2.4).to_f32() } }
+/// How bright a color looks, from 0 to 1.
+pub fn brightness(rgb: u32) -> f32 { 0.2126 * linear(channel(rgb, 16u32)) + 0.7152 * linear(channel(rgb, 8u32)) + 0.0722 * linear(channel(rgb, 0u32)) }
+
+/// The theme with another accent. Words on it turn black or white, whichever reads better.
+pub fn Theme.with_accent(t: Theme, rgb: u32) -> Theme {
+    let light = brightness(rgb)
+    let next = t
+    next.accent = rgb
+    next.on_accent = if 1.05 / (light + 0.05) >= (light + 0.05) / 0.05 { 0xffffffu32 } else { 0x000000u32 }
+    next
+}
+
+/// Half as strong, for something that can't be used right now.
+pub fn faded(color: u32) -> u32 { color | FADED }
+
+priv fn half(a: u32, b: u32) -> u32 { ((a >> 1u32) & 0x7f7f7fu32) + ((b >> 1u32) & 0x7f7f7fu32) + (a & b & 0x010101u32) }
+
+/// The plain color a role stands for.
+pub fn Theme.rgb(t: Theme, color: u32) -> u32 {
+    if (color & FADED) != 0u32 { return half(t.rgb(color ^ FADED), t.paper) }
+    match color {
+        INK => t.ink, GREY => t.grey, PALE => t.pale, LINE => t.line, FILL => t.fill, HOVER => t.hover,
+        PAPER => t.paper, RED => t.red, ACCENT => t.accent, ON_ACCENT => t.on_accent, _ => color
+    }
+}

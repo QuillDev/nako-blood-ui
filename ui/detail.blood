@@ -185,7 +185,7 @@ pub fn Paper.detail<Msg>(mut p: Paper<Msg>, view: Spot, at: Spot, c: Detail, tal
     let body = tall - AROUND
     p.open(view)
     p.shadow(at, 16.0)
-    p.frame(at, WHITE, LINE, 16.0)
+    p.frame(at, PAPER, LINE, 16.0)
     p.write(spot(at.x + 13.0, at.y + 13.0, w, 20.0), c.title, bold)
     p.write(spot(at.x + 13.0, at.y + 13.0, w - 62.0, 20.0), c.side, Type { size: 13.0, ink: GREY, align: .Right })
     let close_w: f32 = if is_compact { 36.0 } else { 28.0 }
@@ -195,7 +195,7 @@ pub fn Paper.detail<Msg>(mut p: Paper<Msg>, view: Spot, at: Spot, c: Detail, tal
     p.open(pane.cut(view))
     let _ = p.detail_body(pane.x, pane.y - scroll.y, pane.w, c, is_compact)
     // A shade at the bottom says there is more.
-    if body - scroll.y > pane.h + 1.0 { for n in 0..12u64 { p.shade(spot(pane.x, pane.y + pane.h - 12.0 + n.to_f32(), pane.w, 1.0), INK, n.to_f32() * 0.013) } }
+    if body - scroll.y > pane.h + 1.0 { for n in 0..12u64 { p.shade(spot(pane.x, pane.y + pane.h - 12.0 + n.to_f32(), pane.w, 1.0), SHADE, n.to_f32() * 0.013) } }
     p.open(view)
     p.block(spot(at.x + 13.0, at.y + at.h - 42.0, w - 26.0, 1.0), INK, 0.0)
     p.write(spot(at.x + 13.0, at.y + at.h - 33.0, w, 20.0), c.total_label, bold)

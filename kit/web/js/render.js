@@ -802,6 +802,23 @@ export function picture(src) {
   return own
 }
 
+/** A picture's shape in one color. */
+const shapes = new Map()
+function filled(image, color) {
+  const name = `${color} ${image.src}`
+  let own = shapes.get(name)
+  if (!own) {
+    own = Object.assign(document.createElement('canvas'), { width: image.naturalWidth, height: image.naturalHeight })
+    const ink = own.getContext('2d')
+    ink.drawImage(image, 0, 0)
+    ink.globalCompositeOperation = 'source-in'
+    ink.fillStyle = color
+    ink.fillRect(0, 0, own.width, own.height)
+    shapes.set(name, own)
+  }
+  return own
+}
+
 /**
  * A run that isn't text. U+E000 is a picture: sources to try in order, then letters to fall back to, split by "|".
  * U+E001 is a line in the run's own points: width, dash, then its path. U+E002 is a 24-point icon's path.
@@ -821,7 +838,7 @@ function paintMark(ink, { text, ink: color, size, x, y, w, h }) {
       ink.roundRect(0.5, 0.5, side - 1, side - 1, isCircle ? side / 2 : 7.5)
       ink.fillStyle = '#fff'
       ink.fill()
-      ink.strokeStyle = '#ebebeb'
+      ink.strokeStyle = 'rgb(128 128 128 / 0.16)'
       ink.lineWidth = 1
       ink.stroke()
       ink.beginPath()
@@ -832,13 +849,15 @@ function paintMark(ink, { text, ink: color, size, x, y, w, h }) {
     }
     for (const part of parts) {
       const isCircle = part.startsWith('circle:')
-      const own = picture(isCircle ? part.slice(7) : part)
+      const isShape = part.startsWith('ink:')
+      const own = picture(part.replace(/^(circle|ink):/, ''))
       if (own.state === 'loading') return
       if (own.state === 'missing') continue
       framed(isCircle)
       const { naturalWidth: iw, naturalHeight: ih } = own.image
+      const source = isShape ? filled(own.image, color) : own.image
       const fit = Math.min(w / iw, h / ih)
-      ink.drawImage(own.image, (w - iw * fit) / 2, (h - ih * fit) / 2, iw * fit, ih * fit)
+      ink.drawImage(source, (w - iw * fit) / 2, (h - ih * fit) / 2, iw * fit, ih * fit)
       return
     }
     framed(true)
@@ -853,13 +872,14 @@ function paintMark(ink, { text, ink: color, size, x, y, w, h }) {
     // A grey bar, with one sweep of light over the whole window so all of them move in step.
     ink.beginPath()
     ink.roundRect(0, 0, w, h, Number(parts[0]))
-    ink.fillStyle = '#ebebeb'
+    ink.fillStyle = color
     ink.fill()
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const wide = innerWidth, middle = wide * (2 * (performance.now() % 2400) / 2400 - 0.5)
     const light = ink.createLinearGradient(middle - 0.28 * wide - x, -0.1 * wide - y, middle + 0.28 * wide - x, 0.1 * wide - y)
     light.addColorStop(0, 'rgb(255 255 255 / 0)')
-    light.addColorStop(0.5, 'rgb(255 255 255 / 0.65)')
+    const isDark = Number(/\d+/.exec(color)?.[0]) < 128
+    light.addColorStop(0.5, `rgb(255 255 255 / ${isDark ? 0.08 : 0.65})`)
     light.addColorStop(1, 'rgb(255 255 255 / 0)')
     ink.fillStyle = light
     ink.fill()
