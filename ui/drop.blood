@@ -1,0 +1,29 @@
+/// Local paths from a clipboard or drop in text/uri-list format. Ignore remote authorities and embedded NULs.
+namespace nako.ui
+
+// A file path is not a form field: a literal plus stays a plus.
+priv fn unescape(path: str) -> str {
+    if !path.contains("%") { return path.clone() }
+    let bytes: Vec<u8> = []
+    let i: u64 = 0
+    while i < path.len() {
+        if path.byte(i) == '%' && i + 2 < path.len() && std.enc.hex_nibble(path.byte(i + 1)) is .Some(hi) && std.enc.hex_nibble(path.byte(i + 2)) is .Some(lo) {
+            bytes.push((hi << 4) | lo)
+            i += 3
+        } else { bytes.push(path.byte(i)); i += 1 }
+    }
+    std.text.from_utf8(bytes) ?? path.clone()
+}
+
+pub fn file_paths(list: str, windows: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in list.split("\n") {
+        let uri = line.trim()
+        let low = lower_case(uri)
+        let from: u64 = if low.starts_with("file:///") { 7 } else if low.starts_with("file://localhost/") { 16 } else { continue }
+        let path = unescape(uri[from..uri.len()].clone())
+        if path.contains("\0") { continue }
+        if windows && path.len() > 2 && path.byte(2) == ':' { out.push(path[1..path.len()].clone()) } else { out.push(move path) }
+    }
+    out
+}

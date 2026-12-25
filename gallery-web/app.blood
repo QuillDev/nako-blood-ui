@@ -4,7 +4,7 @@ namespace gallery.web
 pub struct App { pub g: gallery.Gallery = gallery.Gallery { has_host_marks: true }, pub text: ui.TextSizes = ui.TextSizes {}, pub is_dirty: bool = true, pub asks: Vec<nako.web.Ask> = [], pub side: str = "", pub cursor: str = "" }
 
 impl ui.App<gallery.Msg> for App {
-    fn draw(s: App, mut v: ui.View<gallery.Msg>) { s.g.paper.show(mut v, { (key: str, text: str) -> gallery.Msg => gallery.Msg.Typed { key: key.clone(), text: text.clone() } }) }
+    fn draw(s: App, mut v: ui.View<gallery.Msg>) { s.g.draw(mut v) }
     fn on(mut s: App, msg: gallery.Msg, mut _cmds: ui.Cmds<gallery.Msg>) {
         let (before, was_dark) = (s.g.over.clone(), s.g.is_dark)
         s.g.on(msg.clone())

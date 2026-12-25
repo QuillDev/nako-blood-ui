@@ -1,0 +1,62 @@
+/// Controls for a retained layout. The app provides fonts, colors, images and messages.
+namespace nako.ui
+
+/// Whether an input event presses a button that needs to know where it is.
+pub fn presses(e: ui.InputEvent) -> bool { match e.kind { .Down { button, .. } => button is .Left, .Key { key, repeat } => !repeat && (key is .Enter || key is .Space), _ => false } }
+
+/// A disabled button keeps the same fill and outline but has no click or tab stop.
+pub fn action<Msg>(mut v: ui.View<Msg>, key: str, label: str, h: f32, look: ui.Style, enabled: bool, move msg: Msg) {
+    if enabled { v.button_box(key, label, .Hug, .Fixed(h), v.style(look), move msg); return }
+    let words = v.style(ui.Style { color: look.color, font: look.font })
+    let frame = v.style(ui.Style { radius: look.radius, pad: ui.Insets.xy(look.pad.left, 0.0), bg: look.bg, border_w: look.border_w, border: look.border })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(h), align: .Center, style: frame }) { mut v => v.text("text", label, words) }
+}
+
+@derive(Copy)
+pub struct Icon { pub image: ui.ImageId, pub opacity: f32 = 1.0 }
+
+fn Icon.draw<Msg>(icon: Icon, mut v: ui.View<Msg>, size: f32) {
+    v.image_styled("icon", ui.Size { w: size, h: size }, icon.image, v.style(ui.Style { opacity: icon.opacity }))
+}
+
+pub fn icon_action<Msg>(mut v: ui.View<Msg>, key: str, label: str, icon: Icon, look: ui.Style, move msg: Msg) {
+    v.row(key, ui.Box { style: v.style(look), w: .Fixed(24.0), h: .Fixed(24.0), align: .Center, justify: .Center }) { mut v =>
+        v.on_click(move msg)
+        v.describe(0, label)
+        icon.draw(mut v, 16.0)
+    }
+}
+
+pub fn menu_item<Msg>(mut v: ui.View<Msg>, key: str, label: str, icon: Icon, h: f32, look: ui.Style, move msg: Msg) {
+    let text = v.style(ui.Style { font: look.font, color: look.color })
+    v.row(key, ui.Box { h: .Fixed(h), gap: 8.0, align: .Center, style: v.style(ui.Style { font: ui.Font {}, color: .None, ..look }) }) { mut v =>
+        v.on_click(move msg)
+        if !icon.image.is_none() { icon.draw(mut v, 14.0) }
+        v.text_box("label", label, .Fill, .Fixed(19.5), text)
+    }
+}
+
+/// Keeps a popup within the sides of a compact window.
+fn popup_width(room: f32, x: f32, width: f32) -> (f32, f32) {
+    let w = std.num.clamp(width, 0.0, std.num.max(0.0, room - 16.0))
+    (std.num.max(std.num.min(x, room - w - 8.0), 8.0), w)
+}
+
+pub fn popup<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, compact: bool, dim: Option<ui.Color>, look: ui.Style, move close: Msg, body: |mut ui.View<Msg>| -> ()) {
+    let cover = v.style(ui.Style { overlay: true, bg: dim })
+    let (left, width) = if compact { popup_width(v.width(), x, w) } else { (x, w) }
+    v.stack(key, ui.Box { h: .Fill, style: cover }) { mut v =>
+        v.key(.Escape, ui.Mods {}, close.clone())
+        v.rect("behind", ui.Box { h: .Fill, style: v.style(ui.Style { tab_stop: .Skip, bg: .Some(ui.Color.clear()) }) })
+        v.on_click(close.clone())
+        v.decorative()
+        v.col("place", ui.Box { w: .Hug, pad: ui.Insets { left, top: y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            let panel = v.style(look)
+            v.col("panel", ui.Box { w: .Fixed(width), style: panel }) { mut v =>
+                // A panel that fills the window blocks the shortcut declared behind it.
+                v.key(.Escape, ui.Mods {}, close.clone())
+                body(mut v)
+            }
+        }
+    }
+}

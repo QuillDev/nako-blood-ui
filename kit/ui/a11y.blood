@@ -127,7 +127,7 @@ priv fn text_hash(bytes: Vec<u8>, at: u32, len: u32) -> u64 {
 }
 
 /// One frame's semantic nodes, their ids (which `index` finds them by) and their text.
-pub struct SemTree { priv nodes: Vec<ui.engine.Sem>, priv ids: Vec<ui.Id>, priv bytes: Vec<u8>, priv index: ui.engine.IdIndex }
+pub struct SemTree { priv nodes: Vec<ui.engine.Sem>, priv ids: Vec<ui.Id>, pub bytes: Vec<u8>, priv index: ui.engine.IdIndex }
 
 pub fn SemTree.new(cap: u64) -> ui.engine.SemTree {
     ui.engine.SemTree {

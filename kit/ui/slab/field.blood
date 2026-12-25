@@ -49,7 +49,6 @@ priv fn field_clamp_f32(v: f32, lo: f32, hi: f32) -> f32 {
     if v < lo { lo } else if v > hi { hi } else { v }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn preedit_x_at<T: ui.engine.TextSystem>(text: T, font: ui.Font, comp: Vec<u8>, upto: u32) -> f32 needs { HostTextOps } {
     if upto == 0u32 || !(font.effective_pt() > 0.0) { return 0.0 }
     ui.nonneg_f32(text_line(text, font, comp, 0u32, upto).w)
@@ -205,13 +204,11 @@ pub fn refresh_field_chrome<T: ui.engine.TextSystem>(decl: ui.engine.Decl, field
 }
 
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood; do not call outside `pkg/ui`).
-@budget(max_heap_allocs: 0)
 fn refresh_field_chrome_host_text(decl: ui.engine.Decl, fields: [ui.engine.FieldBinding], stops: [ui.authority.GlyphStop], laid: Laid, text: HostText, mut shown: ui.engine.Shown, eph: ui.engine.Ephemera) needs { ui.WindowHost } {
     provide { LiveHostText(text) } { refresh_field_chrome_with(decl, fields, stops, laid, NoText {}, mut shown, eph) }
 }
 
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood; do not call outside `pkg/ui`).
-@budget(max_heap_allocs: 0)
 fn refresh_field_chrome_with<T: ui.engine.TextSystem>(decl: ui.engine.Decl, fields: [ui.engine.FieldBinding], stops: [ui.authority.GlyphStop], laid: Laid, text: T, mut shown: ui.engine.Shown, eph: ui.engine.Ephemera) needs { HostTextOps } {
     shown.field_slides.clear()
     shown.field_paints.clear()

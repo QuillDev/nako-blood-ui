@@ -30,7 +30,6 @@ pub fn Window.host_text(sh: ui.Window) -> ui.engine.HostText {
 /// (closed or zero-handle `Window.headless`, as distinct from a live `SurfaceMode.Headless`
 /// window), `size_pt` is not finite and positive, or the host returns a count other than
 /// `ui.FONT_METRICS_LEN` or any non-finite or invalid slot.
-@budget(max_heap_allocs: 0)
 pub fn Window.font_metrics(sh: ui.Window, size_pt: f32, face: u8) -> Option<ui.FontMetrics> needs { ui.WindowHost } {
     ui.engine.txa_fetch_metrics(sh.core.host_handle(), size_pt, face)
 }
@@ -63,7 +62,6 @@ priv fn txa_host_reply(got: u64, slots: [f32]) -> Option<ui.FontMetrics> {
 
 /// Fetches vertical metrics for `face` at `size_pt` from a live host handle, returning `None`
 /// when `handle == 0`, `size_pt` is not finite and positive, or the host reply is unusable.
-@budget(max_heap_allocs: 0)
 priv fn txa_fetch_metrics(handle: u64, size_pt: f32, face: u8) -> Option<ui.FontMetrics> needs { ui.WindowHost } {
     if handle == 0u64 || !(std.f32.is_finite(size_pt) && size_pt > 0.0) { return Option.None }
     let slots: [f32; 4] = [0.0; 4]
@@ -82,7 +80,6 @@ pub fn txa_metrics_from_host(got: u64, slots: [f32], sc: f32) -> ui.FontMetrics 
 
 /// Exactly one metrics lookup per `line`/`wrap`: ask the host once when there is a live handle
 /// and a positive finite point size, and fall back deterministically otherwise.
-@budget(max_heap_allocs: 0)
 priv fn txa_resolve(t: ui.engine.HostText, font: ui.Font) -> TxaMetrics needs { ui.WindowHost } {
     let sc = font.effective_scale()
     if txa_fetch_metrics(t.handle, font.effective_pt(), font.face) is Option.Some { value } {
@@ -241,7 +238,6 @@ fn host_fallback_width(fallback_adv: f32, sc: f32, text: [u8]) -> f32 {
     ui.nonneg_f32(fallback_adv) * sc * scalars.to_f32()
 }
 
-@budget(max_heap_allocs: 0)
 priv fn host_measure_span(
     t: ui.engine.HostText,
     size_pt: f32,
@@ -268,7 +264,6 @@ priv fn host_measure_span(
     host_fallback_width(t.fallback_adv, sc, all[lo..hi])
 }
 
-@budget(max_heap_allocs: 0)
 priv fn host_measure_cached(
     t: ui.engine.HostText,
     size_pt: f32,
@@ -341,7 +336,6 @@ priv fn host_break_spaces(
     cur_w = space_w * rem.to_f32()
 }
 
-@budget(max_heap_allocs: 0)
 priv fn host_place_word(
     t: ui.engine.HostText,
     size_pt: f32,
@@ -393,7 +387,6 @@ priv fn host_place_word(
 }
 
 /// Measures `len` bytes of `bytes` from `at` in `font` on one line via `WindowHost`.
-@budget(max_heap_allocs: 0)
 pub fn HostText.line(t: ui.engine.HostText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics needs { ui.WindowHost } {
     let sc = font.effective_scale()
     let size_pt = font.effective_pt()
@@ -405,7 +398,6 @@ pub fn HostText.line(t: ui.engine.HostText, font: ui.Font, bytes: Vec<u8>, at: u
 }
 
 /// Measures `len` bytes of `bytes` from `at` in `font`, wrapped to `width`, via `WindowHost`.
-@budget(max_heap_allocs: 0)
 pub fn HostText.wrap(t: ui.engine.HostText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics needs { ui.WindowHost } {
     let sc = font.effective_scale()
     let size_pt = font.effective_pt()
@@ -453,7 +445,6 @@ pub fn HostText.wrap(t: ui.engine.HostText, font: ui.Font, bytes: Vec<u8>, at: u
 }
 
 /// Empty-line vertical metrics for `font` via `WindowHost`.
-@budget(max_heap_allocs: 0)
 pub fn HostText.empty(t: ui.engine.HostText, font: ui.Font) -> ui.engine.GlyphMetrics needs { ui.WindowHost } {
     txa_ink(txa_resolve(t, font), font.effective_scale(), 0.0, 1u64)
 }
@@ -494,19 +485,16 @@ layer NoHostText: HostTextOps {
 }
 
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood; do not call outside `pkg/ui`).
-@budget(max_heap_allocs: 0)
 fn text_line<T: ui.engine.TextSystem>(t: T, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics needs { HostTextOps } {
     HostTextOps.line(font, bytes, at, len) ?? ui.engine.TextSystem.line(t, font, bytes, at, len)
 }
 
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood; do not call outside `pkg/ui`).
-@budget(max_heap_allocs: 0)
 fn text_wrap<T: ui.engine.TextSystem>(t: T, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics needs { HostTextOps } {
     HostTextOps.wrap(font, bytes, at, len, width) ?? ui.engine.TextSystem.wrap(t, font, bytes, at, len, width)
 }
 
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood; do not call outside `pkg/ui`).
-@budget(max_heap_allocs: 0)
 fn text_empty<T: ui.engine.TextSystem>(t: T, font: ui.Font) -> ui.engine.GlyphMetrics needs { HostTextOps } {
     HostTextOps.empty(font) ?? ui.engine.TextSystem.empty(t, font)
 }

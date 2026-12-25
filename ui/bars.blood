@@ -1,0 +1,124 @@
+/// The thin bar at the right edge of a long page. It shows while the page scrolls or the pointer is on it, and can be dragged.
+namespace nako.ui
+
+/// How wide the strip that takes presses is, and the bar in it at rest and under the pointer.
+priv const STRIP: f32 = 14.0
+priv const THIN: f32 = 6.0
+priv const WIDE: f32 = 10.0
+/// The bar's gap from the page's edges, and the shortest it gets.
+priv const GAP: f32 = 2.0
+priv const LEAST_BAR: f32 = 24.0
+/// How long it stays after the last scroll, then how long it takes to fade.
+priv const STAYS_NS: u64 = 750_000_000
+priv const FADES_NS: u64 = 300_000_000
+/// How long a press beside the bar waits before moving another page, then how often it does.
+priv const PAGE_WAIT_NS: u64 = 300_000_000
+priv const PAGE_NEXT_NS: u64 = 60_000_000
+
+/// One page's bar: where the page is in the window, how far it is scrolled and how far it can be.
+@derive(Copy)
+pub struct Bar { pub id: ui.Id, pub rect: ui.Rect, pub at: f32, pub most: f32, scrolled_at: u64 = 0, alpha: f32 = 0.0 }
+
+/// The bar being held. `page` is -1 or 1 while a press beside the bar moves by pages, and `grab` is where on the bar it was caught.
+@derive(Copy)
+struct HeldBar { id: ui.Id, grab: f32, y: f32, page: f32, next_at: u64 }
+
+@derive(Copy)
+pub enum BarOp { Press { id: ui.Id, y: f32 }, Move(f32), Release }
+
+/// The bar's top and length on its track.
+priv fn bar_place(b: Bar) -> (f32, f32) {
+    let track = b.rect.h - 2.0 * GAP
+    let long = std.num.min(std.num.max(track * b.rect.h / (b.rect.h + b.most), LEAST_BAR), track)
+    ((track - long) * std.num.clamp(b.at / std.num.max(b.most, 1.0), 0.0, 1.0), long)
+}
+
+priv fn overflows(b: Bar) -> bool { b.most > 0.5 && b.rect.h - 2.0 * GAP >= LEAST_BAR }
+
+pub struct Bars { pub items: Vec<Bar> = [], held: Option<HeldBar> = .None }
+
+pub fn Bars.act(mut s: Bars, op: BarOp) {
+    match op {
+        .Press { id, y } => for b in s.items {
+            if b.id != id { continue }
+            let (top, long) = bar_place(b)
+            let page: f32 = if y < top { -1.0 } else if y > top + long { 1.0 } else { 0.0 }
+            s.held = .Some(HeldBar { id, grab: y - top, y, page, next_at: 0 })
+        },
+        .Move(y) => if s.held is .Some(h) { s.held = .Some(HeldBar { id: h.id, grab: h.grab, y, page: h.page, next_at: h.next_at }) },
+        .Release => s.held = .None,
+    }
+}
+
+/// Where the held bar puts its page. `.None` leaves it.
+priv fn held_to(mut s: Bars, b: Bar, now: u64) -> Option<f32> {
+    let .Some(h) = s.held else { return .None }
+    if h.id != b.id { return .None }
+    let (top, long) = bar_place(b)
+    if h.page == 0.0 {
+        let room = b.rect.h - 2.0 * GAP - long
+        return if room > 0.0 { .Some(std.num.clamp((h.y - h.grab) / room * b.most, 0.0, b.most)) } else { .None }
+    }
+    if now < h.next_at { return .None }
+    s.held = .Some(HeldBar { id: h.id, grab: h.grab, y: h.y, page: h.page, next_at: now + if h.next_at == 0 { PAGE_WAIT_NS } else { PAGE_NEXT_NS } })
+    // Pages go on until the bar reaches the pointer.
+    if h.page < 0.0 && h.y >= top || h.page > 0.0 && h.y <= top + long { return .None }
+    .Some(std.num.clamp(b.at + h.page * b.rect.h * 0.9, 0.0, b.most))
+}
+
+/// Reconcile this frame's scroll positions. `apply` moves the page and returns its actual offset.
+pub fn Bars.update(mut s: Bars, move pages: Vec<Bar>, now: u64, apply: (ui.Id, f32, f32) -> Option<f32>) -> bool {
+    let had = std.mem.replace(mut s.items, move pages)
+    let changed = had.len() != s.items.len()
+    let holding = false
+    for i in 0..s.items.len() {
+        let b = s.items[i]
+        let id = b.id
+        let known = false
+        for old in had {
+            if old.id != id { continue }
+            known = true
+            b.scrolled_at = old.scrolled_at
+            b.alpha = old.alpha
+            // A page that moved as its length changed was kept in place, not scrolled by anyone.
+            if (b.at - old.at).abs() > 0.01 && b.most == old.most { b.scrolled_at = now }
+            if b.at != old.at || b.most != old.most || b.rect != old.rect { changed = true }
+        }
+        if !known { changed = true }
+        if s.held is .Some(h) && h.id == id { holding = true }
+        if held_to(mut s, b, now) is .Some(to) && (to - b.at).abs() > 0.01 {
+            if apply(id, to, b.most) is .Some(at) { b.at = at; b.scrolled_at = now; changed = true }
+        }
+        let since = now - b.scrolled_at
+        let alpha: f32 = if b.scrolled_at == 0 { 0.0 } else if since < STAYS_NS { 1.0 } else if since < STAYS_NS + FADES_NS { 1.0 - (since - STAYS_NS).to_f32() / FADES_NS.to_f32() } else { 0.0 }
+        if alpha != b.alpha { b.alpha = alpha; changed = true }
+        s.items[i] = b
+    }
+    if !holding { s.held = .None }
+    changed
+}
+
+@derive(Copy)
+pub struct BarLook { pub ink: Option<ui.Color>, pub hover: Option<ui.Color>, pub overlay: bool = false, pub inset: f32 = 0.0 }
+
+/// Draw one bar, so the app can put different pages on different layers.
+pub fn Bars.draw<Msg>(s: Bars, mut v: ui.View<Msg>, b: Bar, look: BarLook, send: BarOp -> Msg) {
+    if !overflows(b) { return }
+    let (top, long) = bar_place(b)
+    let id = b.id
+    let key = "bar-${id.bits}"
+    let held = s.held is .Some(h) && h.id == id
+    v.row(key, ui.Box { w: .Hug, pad: ui.Insets { left: b.rect.x + b.rect.w - STRIP - look.inset, top: b.rect.y + GAP, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.stack("strip", ui.Box { w: .Fixed(STRIP), h: .Fixed(b.rect.h - 2.0 * GAP), style: v.style(ui.Style { overlay: look.overlay }) }) { mut v =>
+            let near = held || v.hover_within(v.scope_id().child("grip"))
+            let wide: f32 = if near { WIDE } else { THIN }
+            if near || b.alpha > 0.0 {
+                v.col("place", ui.Box { pad: ui.Insets { left: STRIP - GAP - wide, top, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    v.rect("bar", ui.Box { w: .Fixed(wide), h: .Fixed(long), style: v.style(ui.Style { bg: if near { look.hover } else { look.ink }, radius: wide / 2.0, opacity: if near { 1.0 } else { b.alpha } }) })
+                }
+            }
+            v.rect("grip", ui.Box { w: .Fixed(STRIP), h: .Fill, style: v.style(ui.Style { tab_stop: .Skip, bg: .Some(ui.Color.clear()) }) })
+            v.on_drag { e => .Some(send(match e.kind { .Start => .Press { id, y: e.y - e.rect.y }, .Move => .Move(e.y - e.rect.y), _ => .Release })) }
+        }
+    }
+}

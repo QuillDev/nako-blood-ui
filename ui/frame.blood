@@ -1,0 +1,85 @@
+/// The window's own titlebar: its buttons, and the parts that move and resize it.
+namespace nako.ui
+
+/// The app decides when to act on these. A title bar can also be a toolbar or a tab strip.
+@derive(Copy, Eq)
+pub enum FrameOp { Act(ui.WindowAct), Grab(Option<(f32, f32)>), Close }
+
+pub struct Captions {
+    pub ink: Option<ui.Color>
+    pub hover: Option<ui.Color>
+    pub close_hover: Option<ui.Color>
+    pub close: ui.ImageId
+    pub opacity: f32 = 1.0
+    pub below: f32 = 0.0
+}
+
+/// How far a press on a titlebar travels before the window moves, so a double click still counts.
+priv const DRAG_FROM: f32 = 8.0
+/// How deep the edges that resize the window are, and how far a corner reaches along them.
+priv const EDGE: f32 = 5.0
+priv const CORNER: f32 = 16.0
+
+fn drag_reply(e: ui.InputEvent, from: Option<(f32, f32)>) -> Option<FrameOp> {
+    let x = e.rect.x + e.x
+    let y = e.rect.y + e.y
+    match e.kind {
+        .Down { button, clicks } => if !(button is .Left) { .None } else if clicks == 2 { .Some(.Act(.Maximize)) } else { .Some(.Grab(.Some((x, y)))) },
+        .Move => if from is .Some(at) && std.num.max((x - at.0).abs(), (y - at.1).abs()) > DRAG_FROM { .Some(.Act(.Move)) } else { .None },
+        .Up { .. } | .Cancel => .Some(.Grab(.None)),
+        _ => .None,
+    }
+}
+
+/// Attach to the last node. Buttons inside it keep their clicks.
+pub fn drag_window<Msg>(mut v: ui.View<Msg>, from: Option<(f32, f32)>, send: FrameOp -> Msg) {
+    v.on_input { move e => if drag_reply(e, from) is .Some(op) { .Send(send(op)) } else { .Pass } }
+}
+
+pub fn captions<Msg>(mut v: ui.View<Msg>, look: Captions, send: FrameOp -> Msg) {
+    let pad = ui.Insets { left: 4.0, top: 0.0, right: 0.0, bottom: look.below }
+    v.row("captions", ui.Box { w: .Hug, gap: 2.0, align: .Center, pad }) { mut v =>
+        for (key, label, op) in [("minimize", "Minimize", FrameOp.Act(.Minimize)), ("maximize", "Maximize", .Act(.Maximize)), ("close", "Close", .Close)] {
+            let hover = if op is .Close { look.close_hover } else { look.hover }
+            let style = v.style(ui.Style { radius: 6.0, hover_bg: hover })
+            v.row(key, ui.Box { w: .Fixed(34.0), h: .Fixed(28.0), align: .Center, justify: .Center, style }) { mut v =>
+                v.on_click(send(op))
+                v.describe(0, label)
+                match op {
+                    .Act(.Minimize) => v.rect("line", ui.Box { w: .Fixed(10.0), h: .Fixed(1.0), style: v.style(ui.Style { bg: look.ink }) }),
+                    .Close => if look.close.is_none() { v.text("cross", "×", v.style(ui.Style { color: look.ink })) }
+                        else { v.image_styled("cross", ui.Size { w: 10.0, h: 10.0 }, look.close, v.style(ui.Style { opacity: look.opacity })) },
+                    _ => v.rect("square", ui.Box { w: .Fixed(10.0), h: .Fixed(10.0), style: v.style(ui.Style { border_w: 1.0, border: look.ink }) }),
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_edge<Msg>(mut v: ui.View<Msg>, send: FrameOp -> Msg, key: str, edges: u64, at: ui.Rect) {
+    if at.w <= 0.0 || at.h <= 0.0 { return }
+    v.col(key, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.row("grip", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h) }) { mut _v => () }
+        v.on_input { move e => match e.kind { .Down { button, .. } => if button is .Left { .Send(send(.Act(.Resize { edges }))) } else { .Pass }, _ => .Pass } }
+    }
+}
+
+/// Whether none of `edges` is against another window.
+priv fn is_free(window: ui.WindowState, edges: u64) -> bool { (window.tiled & edges) == 0 }
+
+/// Where nothing else draws borders, the window's own edges resize it.
+pub fn window_edges<Msg>(mut v: ui.View<Msg>, window: ui.WindowState, send: FrameOp -> Msg) {
+    if !window.bare { return }
+    let w = v.width()
+    let h = v.height()
+    if is_free(window, 1) { draw_edge(mut v, send, "edge-top", 1, ui.Rect { x: CORNER, y: 0.0, w: w - 2.0 * CORNER, h: EDGE }) }
+    if is_free(window, 2) { draw_edge(mut v, send, "edge-bottom", 2, ui.Rect { x: CORNER, y: h - EDGE, w: w - 2.0 * CORNER, h: EDGE }) }
+    if is_free(window, 4) { draw_edge(mut v, send, "edge-left", 4, ui.Rect { x: 0.0, y: CORNER, w: EDGE, h: h - 2.0 * CORNER }) }
+    if is_free(window, 8) { draw_edge(mut v, send, "edge-right", 8, ui.Rect { x: w - EDGE, y: CORNER, w: EDGE, h: h - 2.0 * CORNER }) }
+    for (edges, x, y) in [(5u64, 0.0f32, 0.0f32), (9, w - CORNER, 0.0), (6, 0.0, h - CORNER), (10, w - CORNER, h - CORNER)] {
+        if !is_free(window, edges) { continue }
+        // Two thin strips, so a corner covers no more than the edges do.
+        draw_edge(mut v, send, "corner-$edges-flat", edges, ui.Rect { x, y: if y > 0.0 { h - EDGE } else { 0.0 }, w: CORNER, h: EDGE })
+        draw_edge(mut v, send, "corner-$edges-tall", edges, ui.Rect { x: if x > 0.0 { w - EDGE } else { 0.0 }, y, w: EDGE, h: CORNER })
+    }
+}

@@ -527,6 +527,39 @@ fn glyph_fs(in: GlyphVOut) -> @location(0) vec4<f32> {
     return lin * boosted;
 }
 
+@group(0) @binding(9) var color_atlas: texture_2d<f32>;
+
+fn color_texel(uv: vec2<f32>) -> vec4<f32> {
+    let c = textureSampleLevel(color_atlas, atlas_samp, uv, 0.0);
+    return vec4<f32>(c.rgb * c.a, c.a);
+}
+
+// Emoji keep their own colors. Only the run's alpha applies.
+@fragment
+fn emoji_fs(in: GlyphVOut) -> @location(0) vec4<f32> {
+    var clip_cov = 1.0;
+    let slot = in.clip_ix & 0xFFFFu;
+    if (slot < arrayLength(&clips)) {
+        let cr = clips[slot];
+        clip_cov = clip_coverage(cr, in.pt, 0.5 / max(u.scale, 1.0));
+        let feather = (in.clip_ix >> 16u) & 0x3FFFu;
+        if (feather != 0u) {
+            let edge = min(in.pt.y - cr.rect.y, cr.rect.y + cr.rect.w - in.pt.y);
+            clip_cov = clip_cov * clamp(edge * (64.0 / f32(feather)), 0.0, 1.0);
+        }
+    }
+    let texel = 1.0 / vec2<f32>(textureDimensions(color_atlas));
+    let here = step(in.cell, in.size);
+    let back = step(vec2<f32>(1.0), in.cell);
+    let c00 = color_texel(in.uv) * here.x * here.y;
+    let c10 = color_texel(in.uv - vec2<f32>(texel.x, 0.0)) * back.x * here.y;
+    let c01 = color_texel(in.uv - vec2<f32>(0.0, texel.y)) * here.x * back.y;
+    let c11 = color_texel(in.uv - texel) * back.x * back.y;
+    let c = mix(mix(c00, c10, in.frac.x), mix(c01, c11, in.frac.x), in.frac.y) * in.color.a * clip_cov;
+    if (c.a <= 0.002) { discard; }
+    return c;
+}
+
 struct StrokeVOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) pt: vec2<f32>,
@@ -799,6 +832,21 @@ struct TriVOut {
     @location(1) color: vec4f,
     @location(2) @interpolate(flat) clip_ix: u32,
 }
+// A plain solid quad over the whole area being drawn, so its edges are never seen.
+@fragment
+fn solid_fs(in: QuadVOut) -> @location(0) vec4<f32> { return f16x4(quads[in.iid].fill); }
+
+// The kept picture onto the window, pixel for pixel.
+@vertex
+fn show_vs(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(vid & 1u) * 4.0 - 1.0, f32(vid >> 1u) * 4.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn show_fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return textureLoad(image_tex, vec2<i32>(at.xy), 0);
+}
+
 @vertex
 fn tri_vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> TriVOut {
     let t = triangles[i];

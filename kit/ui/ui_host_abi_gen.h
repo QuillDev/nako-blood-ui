@@ -126,6 +126,9 @@ extern uint64_t blood_ui_set_min_size(uint64_t host, float min_w_pt, float min_h
 extern uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind);
 extern uint64_t blood_ui_set_overlay_hits(uint64_t host, const ClipRect *rects_ptr, uint64_t rects_len, uint64_t blocking_len);
 extern uint64_t blood_ui_toggle_fullscreen(uint64_t host);
+extern uint64_t blood_ui_window_act(uint64_t host, uint64_t act, uint64_t edges);
+extern uint64_t blood_ui_window_state(uint64_t host);
+extern uint64_t blood_ui_raise(uint64_t host, const uint8_t *token_ptr, uint64_t token_len);
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
 extern uint64_t blood_ui_poll(uint64_t host, uint64_t wait_ms, HostEvent *ev_ptr, uint64_t ev_len);
 extern uint64_t blood_ui_poll_live(uint64_t host, uint64_t wait_ms, HostEvent *ev_ptr, uint64_t ev_len, UiLiveEventFn on_live, uint64_t ctx);
@@ -136,6 +139,9 @@ extern uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec_
 extern uint64_t blood_ui_field_offsets(uint64_t host, const uint8_t *text_ptr, uint64_t text_len, float size_pt, uint64_t face, const uint64_t *bytes_ptr, uint64_t bytes_len, float *out_ptr, uint64_t out_len);
 extern uint64_t blood_ui_clipboard_read(uint64_t host, uint8_t *out_ptr, uint64_t out_len);
 extern uint64_t blood_ui_clipboard_write(uint64_t host, const uint8_t *text_ptr, uint64_t text_len);
+extern uint64_t blood_ui_drop_point(uint64_t host, float *out_ptr, uint64_t out_len);
+extern uint64_t blood_ui_pinch(uint64_t host, float *out_ptr, uint64_t out_len);
+extern uint64_t blood_ui_drop_read(uint64_t host, uint8_t *out_ptr, uint64_t out_len);
 extern float blood_ui_measure_text(uint64_t host, const uint8_t *text_ptr, uint64_t text_len, float size_pt, uint64_t weight, const uint8_t *family_ptr, uint64_t family_len);
 extern uint64_t blood_ui_font_metrics(uint64_t host, float size_pt, uint64_t face, float *out_ptr, uint64_t out_len);
 extern uint64_t blood_ui_image(uint64_t host, uint64_t id, const uint8_t *rgba_ptr, uint64_t rgba_len, uint64_t w, uint64_t h);

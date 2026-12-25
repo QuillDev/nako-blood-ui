@@ -1,0 +1,31 @@
+/// The same retained controls in the browser and the native window.
+namespace gallery
+
+pub fn Gallery.draw(g: Gallery, mut v: ui.View<Msg>) {
+    v.stack("gallery", ui.Box { h: .Fill }) { mut v =>
+        g.paper.show(mut v, { (key: str, text: str) -> Msg => Msg.Typed { key: key.clone(), text: text.clone() } })
+        let at = g.controls
+        if g.is_loading || g.over.len() > 0 && g.over != "levels" || at.y < 0.0 || at.y + at.h > g.window.h { return }
+        let t = g.theme()
+        let ink = ui.Color.from_rgb(t.rgb(nako.ui.INK), 1.0)
+        let hover = ui.Color.from_rgb(t.rgb(nako.ui.HOVER), 1.0)
+        let line = ui.Color.from_rgb(t.rgb(nako.ui.LINE), 1.0)
+        let paper = ui.Color.from_rgb(t.rgb(nako.ui.PAPER), 1.0)
+        let action = ui.Style { color: .Some(ink), hover_bg: .Some(hover), radius: 6.0, pad: ui.Insets.xy(10.0, 0.0), font: ui.Font.sized(14.0, nako.ui.SEMIBOLD) }
+        v.row("controls", ui.Box { w: .Hug, h: .Fixed(at.y + at.h), align: .Center, gap: 12.0, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) { mut v =>
+            let look = nako.ui.Slider { track: .Some(line), fill: .Some(ui.Color.from_rgb(t.rgb(nako.ui.ACCENT), 1.0)), knob: .Some(paper), edge: .Some(ink) }
+            nako.ui.slider(mut v, "level", "Level", 140.0, g.level, look) { part, _ => Msg.Level(part) }
+            nako.ui.action(mut v, "preset", "Level", 30.0, action, true, Msg.Press { what: "levels" })
+            let title = nako.ui.Captions { ink: .Some(ink), hover: .Some(hover), close_hover: .Some(ui.Color.from_rgb(t.rgb(nako.ui.RED), 1.0)), close: ui.ImageId.none() }
+            nako.ui.captions(mut v, title, { _ => Msg.Press { what: "caption" } })
+        }
+        if g.over == "levels" {
+            let panel = ui.Style { bg: .Some(paper), border: .Some(line), border_w: 1.0, radius: 8.0, pad: ui.Insets.xy(4.0, 4.0) }
+            nako.ui.popup(mut v, "levels", at.x + 152.0, at.y + at.h, 120.0, true, .None, panel, Msg.Press { what: "close" }) { mut v =>
+                for (word, value) in [("Low", 0.2f32), ("Medium", 0.5f32), ("High", 0.8f32)] {
+                    nako.ui.menu_item(mut v, word, word, nako.ui.Icon { image: ui.ImageId.none() }, 30.0, action, Msg.Level(value))
+                }
+            }
+        }
+    }
+}

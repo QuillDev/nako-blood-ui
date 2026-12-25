@@ -169,6 +169,8 @@ pub struct Scene<Msg> {
     surfaces_dirty: bool = false
     /// Set when wheel or pan changed a scroll offset so the next paint re-picks hover against post-scroll hits.
     scroll_moved: bool = false
+    /// Scrolls to keep in place through the next layout.
+    holds: Vec<ui.engine.ScrollHold> = []
     /// At most one deferred `Effect.Focus` request waiting for a newly mounted route in this update.
     pending_focus: Option<ui.authority.Target> = .None
     /// Fingerprint of `members` after the latest live `Membership.sync`.
@@ -841,6 +843,13 @@ pub fn Scene.is_dragging<Msg>(w: Scene<Msg>) -> bool {
     w.eph.drag is .Some(_)
 }
 
+/// Internal to `pkg/ui`: true when either a `View.on_drag` gesture or a `View.on_input`
+/// pointer capture is currently active on `w`.
+@budget(max_heap_allocs: 0)
+fn Scene.has_pointer_capture<Msg>(w: Scene<Msg>) -> bool {
+    w.eph.drag is .Some(_) || w.eph.input_grip is .Some(_)
+}
+
 /// Control `Id` currently capturing a `View.on_drag` gesture, or `ui.Id.none()` when idle.
 @budget(max_heap_allocs: 0)
 pub fn Scene.drag_id<Msg>(w: Scene<Msg>) -> ui.Id {
@@ -1213,6 +1222,7 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
                 w.motion, w.now_ns, mut w.slab.sizes, mut w.slab.laid)
         }
         w.slab.ran.push(ui.engine.Phase.Layout)
+        w.place_scrolls()
     }
     w.surfaces_dirty = false
     if paint {
@@ -2012,6 +2022,20 @@ priv fn queue_input_leave<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, target:
     }
 }
 
+priv fn input_handler_at<Msg>(w: ui.Scene<Msg>, x: f32, y: f32) -> Option<InputTarget> {
+    if w.pick(.Control, x, y) is .Some(cp) && is_member_input_handler(w.members, cp.target.owner) {
+        .Some(InputTarget { owner: cp.target.owner, window: cp.target.window, epoch: cp.target.epoch })
+    } else {
+        .None
+    }
+}
+
+priv fn leave_if_outside_hover<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>, x: f32, y: f32) {
+    if w.eph.input_hover is .Some(prev) && input_handler_at(w, x, y) != .Some(prev) {
+        queue_input_leave(mut d, mut w, prev)
+    }
+}
+
 priv fn pick_published_control<Msg>(w: ui.Scene<Msg>, x: f32, y: f32) -> Option<ui.authority.Pick> {
     let p = ui.authority.pick(w.latch.routes(), .Control, x, y)?
     if ui.authority.admit(w.authority, p) is .Some(_) { .Some(p) } else { .None }
@@ -2271,6 +2295,7 @@ fn route_input_after_prefix<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<
                     return start_probe(mut d, mut w, p.target.owner.key, .DownLeft { grip, x, y }, make_pos_ev(.Down { button: .Left, clicks }, x, y, rect, meta.mods, meta.time_ns))
                 }
                 w.eph.input_clicks.reset()
+                leave_if_outside_hover(mut d, mut w, x, y)
                 let had_drag = w.eph.drag is .Some(_)
                 let plan = ui.input_begin(mut w, ev, d.input_serial)
                 arm_leave_if_drag_cleared(mut d, w, had_drag)
@@ -2286,6 +2311,8 @@ fn route_input_after_prefix<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<
             w.eph.input_clicks.reset()
             w.eph.pointer_x = x
             w.eph.pointer_y = y
+            leave_if_outside_hover(mut d, mut w, x, y)
+            if start_next_leave_probe(mut d, mut w) is .Some(lp) { return lp }
             .Done
         }
         ui.Input.Move { x, y } => {
@@ -2507,12 +2534,7 @@ fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: u
                 w.eph.input_grip = .None
             }
             if w.eph.drag is .None && w.eph.input_hover is .Some(prev) {
-                let cur_tgt: Option<InputTarget> = if w.pick(.Control, x, y) is .Some(cp)
-                    && is_member_input_handler(w.members, cp.target.owner) {
-                    .Some(InputTarget { owner: cp.target.owner, window: cp.target.window, epoch: cp.target.epoch })
-                } else {
-                    .None
-                }
+                let cur_tgt = input_handler_at(w, x, y)
                 let same = match cur_tgt {
                     .Some(ct) => ct == prev
                     .None => false
@@ -2898,6 +2920,7 @@ fn InputDriver.after_draw<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Ms
                         let p = accept_input_down(mut d, mut w, grip, x, y, move reply)
                         if !(p is .Done) { return p }
                     } else {
+                        leave_if_outside_hover(mut d, mut w, x, y)
                         let st = std.mem.replace(mut w.input_stashed, .None)
                         if st is .Some(ev) {
                             let had_drag = w.eph.drag is .Some(_)
@@ -2905,6 +2928,8 @@ fn InputDriver.after_draw<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Ms
                             arm_leave_if_drag_cleared(mut d, w, had_drag)
                             return apply_input_plan(mut d, mut w, move plan)
                         }
+                        w.eph.pointer_x = x
+                        w.eph.pointer_y = y
                     }
                 }
                 .DownOther { grip, x, y } => {
@@ -2915,6 +2940,7 @@ fn InputDriver.after_draw<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Ms
                     } else {
                         w.eph.pointer_x = x
                         w.eph.pointer_y = y
+                        leave_if_outside_hover(mut d, mut w, x, y)
                     }
                 }
                 .MoveCaptured => {
@@ -3410,16 +3436,24 @@ pub fn Scene.edit_field<A: App<Msg>, Msg: std.Clone>(mut w: Scene<Msg>, mut app:
     drv.edited()
 }
 
-/// Cycle confirmed, still-admitted controls, wrapping in either direction.
+/// Cycle confirmed, still-admitted controls, wrapping in either direction. Those marked `Last` come after the rest.
 @budget(max_heap_allocs: 0)
 fn tab_focus<Msg>(w: Scene<Msg>, reverse: bool) -> ui.Id {
     let table = w.latch.routes()
     let n = w.routing.displayed.tabs.len()
     let first = ui.Id.none()
     let seen = w.eph.focus.is_none()
-    for k in 0..n {
-        let i = if reverse { n - k - 1 } else { k }
+    for k in 0..n * 2 {
+        let at = if reverse { n * 2 - k - 1 } else { k }
+        let i = at % n
         let target = w.routing.displayed.tabs[i]
+        let stop = w.routing.displayed.stops[i]
+        if (stop is .Last) != (at >= n) { continue }
+        // A control Tab skips can still be where it starts from.
+        if stop is .Skip {
+            if target.owner.key == w.eph.focus.bits { seen = true }
+            continue
+        }
         let p = ui.authority.Pick { stamp: table.stamp, target }
         if ui.authority.admit(w.authority, p) is .None { continue }
         let id = ui.Id { bits: target.owner.key }
@@ -3689,7 +3723,7 @@ priv fn sync_hover_state(mut shown: ui.engine.Shown, mut out: ui.engine.Projecte
 }
 
 @budget(max_heap_allocs: 0)
-fn on_wheel<Msg>(mut w: Scene<Msg>, x: f32, y: f32, dy: f32) -> ui.engine.FrameKind {
+fn on_wheel<Msg>(mut w: Scene<Msg>, x: f32, y: f32, dy: f32, precise: bool) -> ui.engine.FrameKind {
     w.hover_only_paint = false
     w.eph.pointer_x = x
     w.eph.pointer_y = y
@@ -3698,7 +3732,9 @@ fn on_wheel<Msg>(mut w: Scene<Msg>, x: f32, y: f32, dy: f32) -> ui.engine.FrameK
     let moved = false
     loop {
         let .Some((s, idx)) = w.scroll_range_below(x, y, cursor) else { break () }
-        if s.most > 0.0 && w.eph.scroll_by(ui.Id { bits: s.key }, dy, s.most, w.now_ns) {
+        let id = ui.Id { bits: s.key }
+        // A notch glides. A trackpad's own small steps don't.
+        if s.most > 0.0 && (if precise || !(w.motion.pref is .Full) { w.eph.scroll_by(id, dy, s.most, w.now_ns) } else { w.eph.glide_by(id, dy, s.most, w.now_ns) }) {
             moved = true
             break ()
         }
@@ -3893,7 +3929,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             }
             (need, .Done)
         }
-        ui.Input.Wheel { x, y, dy } => (on_wheel(mut w, x, y, dy), .Done)
+        ui.Input.Wheel { x, y, dy, precise, .. } => (on_wheel(mut w, x, y, dy, precise), .Done)
         ui.Input.Pan { x, y, dy } => (on_pan(mut w, x, y, dy), .Done)
         ui.Input.Key { key, mods } => {
             let reveal = w.eph.pointer_focus
