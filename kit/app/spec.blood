@@ -83,6 +83,8 @@ pub enum WindowKind {
         pub close: ui.app.ClosePolicy = .Close
         pub visible: bool = true
         pub tabbed: bool = false
+        /// Applies when the window opens.
+        pub frame: bool = true
     }
     FloatingPanel {
         pub size: ui.app.Size
@@ -270,10 +272,11 @@ priv fn kind_level(k: ui.app.WindowKind) -> Option<ui.WindowLevel> {
 pub fn WindowKind.surface_mode(k: ui.app.WindowKind, start_hidden: bool) -> ui.SurfaceMode {
     let mn = kind_min_size(k)
     match k {
-        .Standard { toolbar, tabbed, .. } => .Standard {
+        .Standard { toolbar, tabbed, frame, .. } => .Standard {
             start_hidden
             unified_toolbar: !(toolbar is .None)
             tabbed
+            frame
             min_w_pt: mn.w
             min_h_pt: mn.h
         }

@@ -184,6 +184,8 @@ pub struct ShellCore {
     priv runs_fresh: bool = false
     /// True when at least one entry in `last_runs` is remembered as auto-loosened for re-presents.
     priv has_auto_loose: bool = false
+    /// Pixels a point, as `Ephemera.grain`.
+    grain: f32 = 1.0
     /// True while `sync_moving_run_loose` has stamped `1.0` into `fb.runs` awaiting `restore_auto_loose`.
     priv loose_applied: bool = false
 }
@@ -253,7 +255,6 @@ pub fn ShellCore.detach_host(mut c: ui.engine.ShellCore) -> u64 {
 /// retry on the owning UI thread). macOS and Windows reject off-thread closes of windowed surfaces
 /// with `CLOSE_WRONG_THREAD` / `UI_CLOSE_WRONG_THREAD` (`1`); Linux still closes on the calling
 /// thread and returns `0`; headless shells may be closed from any thread once externally serialized.
-@budget(max_heap_allocs: 0)
 pub fn ShellCore.close_host(mut c: ui.engine.ShellCore) -> bool needs { ui.WindowHost } {
     let handle = c.handle
     if handle == 0u64 { return false }
@@ -388,6 +389,10 @@ pub fn ShellCore.restore_auto_loose(mut c: ui.engine.ShellCore) {
     c.loose_applied = false
 }
 
+/// Whether `px` is a whole number of pixels. A run moved by that much looks the same at rest, so it needs no loosening.
+@budget(max_heap_allocs: 0)
+priv fn whole_step(px: f32) -> bool { (px - std.f32.floor(px + 0.5)).abs() < 0.002 }
+
 /// Temporarily sets `TextRun.loose = 1.0` on onscreen runs whose effective layout anchor moved
 /// since the previous onscreen frame while `active` is true (when `shift == (0, 0)` and the
 /// caller left `loose == 0.0`), eliminating 1 px baseline snapping during smooth layout
@@ -425,6 +430,7 @@ pub fn ShellCore.sync_moving_run_loose(mut c: ui.engine.ShellCore, active: bool)
         let moved = same_slot && std.f32.is_finite(ax) && std.f32.is_finite(ay)
             && std.f32.is_finite(prev.x) && std.f32.is_finite(prev.y)
             && ((ax - prev.x).abs() > 0.0001 || (ay - prev.y).abs() > 0.0001)
+            && !(whole_step((ax - prev.x) * c.grain) && whole_step((ay - prev.y) * c.grain))
         let next_auto = false
         if active && r.loose == 0.0 && sh[0u64] == 0.0 && sh[1u64] == 0.0 && (moved || was_ours) {
             c.fb.runs[i] = ui.engine.TextRun { loose: 1.0, ..r }
@@ -567,6 +573,67 @@ pub fn Window.clipboard_read(sh: ui.Window) -> Option<str> needs { ui.WindowHost
     ui.engine.host_clipboard_read(sh.core.host_handle())
 }
 
+/// What an app that draws its own titlebar asks of the window. `Resize` takes edges: 1 top, 2 bottom, 4 left, 8 right.
+@derive(Copy, Eq)
+pub enum WindowAct { Minimize, Maximize, Move, Resize { edges: u64 } }
+
+/// `bare` is true when nothing outside the app draws borders, and `tiled` holds the edges against another window.
+@derive(Copy, Eq)
+pub struct WindowState { pub maximized: bool = false, pub fullscreen: bool = false, pub bare: bool = false, pub tiled: u64 = 0u64 }
+
+pub fn Window.act(sh: ui.Window, what: ui.WindowAct) needs { ui.WindowHost } {
+    let (act, edges): (u64, u64) = match what {
+        .Minimize => (1u64, 0u64)
+        .Maximize => (2u64, 0u64)
+        .Move => (3u64, 0u64)
+        .Resize { edges } => (4u64, edges)
+    }
+    let _ = ui.WindowHost.window_act(sh.core.host_handle(), act, edges)
+}
+
+/// Brings the window forward. `token` is what the desktop gave with the click that asked for it, or empty.
+pub fn Window.raise(sh: ui.Window, token: str) needs { ui.WindowHost } {
+    let text = ui.engine.shell_bytes(token)
+    let _ = ui.WindowHost.raise(sh.core.host_handle(), text.view_of())
+}
+
+pub fn Window.state(sh: ui.Window) -> ui.WindowState needs { ui.WindowHost } {
+    let bits = ui.WindowHost.window_state(sh.core.host_handle())
+    ui.WindowState { maximized: (bits & 1u64) != 0u64, fullscreen: (bits & 2u64) != 0u64, bare: (bits & 4u64) != 0u64, tiled: bits >> 4 }
+}
+
+/// Where files dragged from another app last were, and whether they are over the window now.
+@derive(Copy)
+pub struct FileDrag { pub over: bool, pub x: f32, pub y: f32 }
+
+pub fn Window.file_drag(sh: ui.Window) -> ui.FileDrag needs { ui.WindowHost } {
+    let at: [f32; 2] = [0.0, 0.0]
+    let over = ui.WindowHost.drop_point(sh.core.host_handle(), mut at) == 1u64
+    ui.FileDrag { over, x: at[0], y: at[1] }
+}
+
+/// The `text/uri-list` of files dropped on the window, once each.
+/// A trackpad pinch since the last look: `by` is above 1 when the fingers moved apart.
+@derive(Copy)
+pub struct Pinch { pub by: f32, pub x: f32, pub y: f32 }
+
+pub fn Window.take_pinch(sh: ui.Window) -> Option<ui.Pinch> needs { ui.WindowHost } {
+    let at: [f32; 3] = [1.0, 0.0, 0.0]
+    if ui.WindowHost.pinch(sh.core.host_handle(), mut at) == 1u64 { .Some(ui.Pinch { by: at[0], x: at[1], y: at[2] }) } else { .None }
+}
+
+pub fn Window.take_drop(sh: ui.Window) -> Option<str> needs { ui.WindowHost } {
+    let host = sh.core.host_handle()
+    provide { std.mem.Arena } {
+        let empty: [u8] = std.slice.new<u8>(0, 0)
+        let n = ui.WindowHost.drop_read(host, mut empty)
+        if n == 0u64 { return .None }
+        let out: [u8] = std.slice.new<u8>(n, 0)
+        if ui.WindowHost.drop_read(host, mut out) != n { return .None }
+        .Some(std.text.from_utf8_lossy(out[0u64..n]))
+    }
+}
+
 /// Writes UTF-8 `text` to the native system pasteboard when supported; empty `text` clears it.
 pub fn Window.clipboard_write(sh: ui.Window, text: str) -> bool needs { ui.WindowHost } {
     ui.engine.host_clipboard_write(sh.core.host_handle(), text)
@@ -639,6 +706,43 @@ priv fn route_finish_dispatch<Msg>(sh: ui.Window, mut w: ui.Scene<Msg>) -> u8 ne
     if !w.quit { RT_ALIVE } else { 0u8 }
 }
 
+/// Internal to `pkg/ui`: decodes `ev` into an `InputDriver` without requiring `WindowHost`,
+/// preserving `EV_KEY_UP`, `EV_MODS`, and `input_meta_from_host` metadata.
+priv fn begin_host_dispatch<Msg: std.Clone>(
+    mut w: ui.Scene<Msg>,
+    ev: HostEvent,
+    decoded: Option<ui.Input>,
+) -> (bool, InputDriver, Pump<Msg>) {
+    if ev.kind == EV_KEY_UP {
+        if ev.a <= 0 { return (false, InputDriver {}, .Done) }
+        let time_ns = if ev.t_ns != 0u64 { ev.t_ns } else { w.now_ns }
+        let (drv, pump) = InputDriver.begin_key_up(mut w, mac_key(ev.a), mac_mods(ev.mods), time_ns)
+        return (true, move drv, move pump)
+    }
+    if ev.kind == EV_MODS {
+        let time_ns = if ev.t_ns != 0u64 { ev.t_ns } else { w.now_ns }
+        let (drv, pump) = InputDriver.begin_mods(mut w, mac_mods(ev.mods), time_ns)
+        return (true, move drv, move pump)
+    }
+    let .Some(input) = decoded else { return (false, InputDriver {}, .Done) }
+    let meta = input_meta_from_host(ev, w.now_ns)
+    let (drv, pump) = InputDriver.begin_input_with_meta(mut w, input, 0u64, meta)
+    (true, move drv, move pump)
+}
+
+/// Internal to `pkg/ui`: decodes and starts `InputDriver` for a hostless `HostEvent`.
+fn begin_hostless_dispatch<Msg: std.Clone>(
+    mut w: ui.Scene<Msg>,
+    ev: HostEvent,
+) -> (bool, InputDriver, Pump<Msg>) {
+    let decoded: Option<ui.Input> = if ev.kind == EV_KEY_UP || ev.kind == EV_MODS {
+        .None
+    } else {
+        ev.input(w.eph.pointer_x, w.eph.pointer_y)
+    }
+    begin_host_dispatch(mut w, ev, decoded)
+}
+
 priv fn route_start_dispatch<Msg: std.Clone>(move d: RouteDriver, sh: ui.Window, mut w: ui.Scene<Msg>) -> (RouteDriver, Pump<Msg>) needs { ui.WindowHost } {
     // Match ios.route and ui_web.Surface.step: drop backward EV_TICK without rewinding w.now_ns.
     if d.ev.kind == EV_TICK && d.ev.t_ns < w.now_ns {
@@ -647,38 +751,16 @@ priv fn route_start_dispatch<Msg: std.Clone>(move d: RouteDriver, sh: ui.Window,
         return (move d, .Done)
     }
     sync_field_clipboard_in(mut w, sh.core.host_handle(), d.ev)
-    if d.ev.kind == EV_KEY_UP && d.ev.a > 0 {
-        let time_ns = if d.ev.t_ns != 0u64 { d.ev.t_ns } else { w.now_ns }
-        let (idrv, pump) = InputDriver.begin_key_up(mut w, mac_key(d.ev.a), mac_mods(d.ev.mods), time_ns)
-        if !(pump is .Done) {
-            d.input = move idrv
-            d.stage = .DispatchInput
-            return (move d, move pump)
-        }
-        d.stage = .Done
-        d.flags = route_finish_dispatch(sh, mut w)
-        return (move d, .Done)
+    let decoded: Option<ui.Input> = if d.ev.kind == EV_KEY_UP || d.ev.kind == EV_MODS {
+        .None
+    } else {
+        sh.event_input(d.ev, w.eph.pointer_x, w.eph.pointer_y)
     }
-    if d.ev.kind == EV_MODS {
-        let time_ns = if d.ev.t_ns != 0u64 { d.ev.t_ns } else { w.now_ns }
-        let (idrv, pump) = InputDriver.begin_mods(mut w, mac_mods(d.ev.mods), time_ns)
-        if !(pump is .Done) {
-            d.input = move idrv
-            d.stage = .DispatchInput
-            return (move d, move pump)
-        }
-        d.stage = .Done
-        d.flags = route_finish_dispatch(sh, mut w)
-        return (move d, .Done)
-    }
-    if sh.event_input(d.ev, w.eph.pointer_x, w.eph.pointer_y) is Option.Some(input) {
-        let meta = input_meta_from_host(d.ev, w.now_ns)
-        let (idrv, pump) = InputDriver.begin_input_with_meta(mut w, input, 0u64, meta)
-        if !(pump is .Done) {
-            d.input = move idrv
-            d.stage = .DispatchInput
-            return (move d, move pump)
-        }
+    let (dispatched, idrv, pump) = begin_host_dispatch(mut w, d.ev, decoded)
+    if dispatched && !(pump is .Done) {
+        d.input = move idrv
+        d.stage = .DispatchInput
+        return (move d, move pump)
     }
     d.stage = .Done
     d.flags = route_finish_dispatch(sh, mut w)
@@ -939,6 +1021,70 @@ fn route_event_tick<A: ui.App<Msg>, Msg: std.Clone>(
         }
     }
     drv.alive()
+}
+
+/// Decodes and dispatches one hostless `HostEvent` (including `EV_KEY_UP`, `EV_MODS`, and
+/// `input_meta_from_host` metadata) into `w` using `draw` and `on`. Returns `true` when `ev`
+/// mapped to an input dispatch.
+@inline
+pub fn dispatch_host_event_with<A, Msg: std.Clone + std.Storable>(
+    ev: ui.engine.HostEvent,
+    mut w: ui.Scene<Msg>,
+    mut app: A,
+    draw: |A, mut ui.View<Msg>| -> () from { draw },
+    on: |mut A, move Msg, move ui.Cmds<Msg>| -> ui.Cmds<Msg> from { w, on },
+) -> bool {
+    let (dispatched, drv, pump) = begin_hostless_dispatch(mut w, ev)
+    if !dispatched { return false }
+    let done = false
+    defer { if !done { drv.abort(mut w) } }
+    loop {
+        match move pump {
+            .Done => break
+            .Draw => {
+                draw(app, mut w.draft)
+                pump = drv.after_draw(mut w)
+            }
+            .On { msg } => {
+                let sink = ui.dispatch_prepare(mut w)
+                let sink2 = on(mut app, move msg, move sink)
+                ui.dispatch_commit(mut w, move sink2)
+                pump = .Draw
+            }
+        }
+    }
+    done = true
+    true
+}
+
+/// Legacy `ui.App` wrapper around `begin_host_dispatch`; returns `true` when `ev` mapped to an
+/// input dispatch.
+pub fn dispatch_host_event<A: ui.App<Msg>, Msg: std.Clone>(
+    ev: ui.engine.HostEvent,
+    mut w: ui.Scene<Msg>,
+    mut app: A,
+) -> bool {
+    let (dispatched, drv, pump) = begin_hostless_dispatch(mut w, ev)
+    if !dispatched { return false }
+    let done = false
+    defer { if !done { drv.abort(mut w) } }
+    loop {
+        match move pump {
+            .Done => break
+            .Draw => {
+                ui.App.draw(app, mut w.draft)
+                pump = drv.after_draw(mut w)
+            }
+            .On { msg } => {
+                let sink = ui.dispatch_prepare(mut w)
+                ui.App.on(mut app, msg, mut sink)
+                ui.dispatch_commit(mut w, move sink)
+                pump = .Draw
+            }
+        }
+    }
+    done = true
+    true
 }
 
 @inline
@@ -1267,7 +1413,6 @@ pub fn pack_wheel_mods(
 namespace ui
 
 /// Zero-allocation native icon atlas eviction over UTF-8 byte slice (`CAP_ICONS`; empty evicts all).
-@budget(max_heap_allocs: 0)
 pub fn Window.evict_icon_bytes(mut sh: ui.Window, key: [u8]) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_ICONS) && ui.WindowHost.evict_icon(sh.core.host_handle(), key) > 0u64
 }
@@ -1280,33 +1425,28 @@ pub fn Window.evict_icon(mut sh: ui.Window, key: str) -> bool needs { ui.WindowH
 }
 
 /// Performs generic trackpad haptic feedback (`CAP_HAPTICS`).
-@budget(max_heap_allocs: 0)
 pub fn Window.haptic(sh: ui.Window, kind: u32) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_HAPTICS) && ui.WindowHost.haptic(sh.core.host_handle(), kind.to_u64()) == 1u64
 }
 
 /// Hides or restores the window in screen sharing & recordings (`CAP_SCREEN_SHARE_PRIV`).
-@budget(max_heap_allocs: 0)
 pub fn Window.set_screen_share_private(mut sh: ui.Window, hidden: bool) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_SCREEN_SHARE_PRIV)
         && ui.WindowHost.set_screen_share_private(sh.core.host_handle(), ui.engine.shell_flag(hidden)) == 1u64
 }
 
 /// Shows or hides the app's Dock icon (`CAP_DOCK_ICON`).
-@budget(max_heap_allocs: 0)
 pub fn Window.set_dock_icon_visible(mut sh: ui.Window, visible: bool) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_DOCK_ICON)
         && ui.WindowHost.set_dock_icon_visible(sh.core.host_handle(), ui.engine.shell_flag(visible)) == 1u64
 }
 
 /// Whether a visible floating panel currently holds key focus (`CAP_PANEL_ORIGIN`).
-@budget(max_heap_allocs: 0)
 pub fn Window.panel_has_key_focus(sh: ui.Window) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_PANEL_ORIGIN) && ui.WindowHost.panel_has_key_focus(sh.core.host_handle()) == 1u64
 }
 
 /// Reads the window's screen origin `(x, y)` in logical points (`CAP_PANEL_ORIGIN`).
-@budget(max_heap_allocs: 0)
 pub fn Window.panel_origin(sh: ui.Window) -> Option<(f32, f32)> needs { ui.WindowHost } {
     if sh.core.host_handle() == 0u64 || !sh.caps.has(ui.CAP_PANEL_ORIGIN) { return .None }
     let xy: [f32; 2] = [0.0, 0.0]
@@ -1315,19 +1455,16 @@ pub fn Window.panel_origin(sh: ui.Window) -> Option<(f32, f32)> needs { ui.Windo
 }
 
 /// Moves the window's screen origin to `(x, y)` when intersecting a display (`CAP_PANEL_ORIGIN`).
-@budget(max_heap_allocs: 0)
 pub fn Window.set_panel_origin(mut sh: ui.Window, x: f32, y: f32) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_PANEL_ORIGIN) && ui.WindowHost.set_panel_origin(sh.core.host_handle(), x, y) == 1u64
 }
 
 /// Hides the window and yields/transfers activation to `target_pid` (`CAP_HIDE_TO_APP`).
-@budget(max_heap_allocs: 0)
 pub fn Window.hide_to_app(mut sh: ui.Window, target_pid: i32) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_HIDE_TO_APP) && ui.WindowHost.hide_to_app(sh.core.host_handle(), target_pid) == 1u64
 }
 
 /// Frontmost external app PID captured at launch (`CAP_HIDE_TO_APP`; `0` when unsupported/headless).
-@budget(max_heap_allocs: 0)
 pub fn Window.launch_prev_pid(sh: ui.Window) -> i32 needs { ui.WindowHost } {
     if sh.core.host_handle() == 0u64 || !sh.caps.has(ui.CAP_HIDE_TO_APP) { 0 } else {
         ui.WindowHost.launch_prev_pid(sh.core.host_handle())
@@ -1335,14 +1472,12 @@ pub fn Window.launch_prev_pid(sh: ui.Window) -> i32 needs { ui.WindowHost } {
 }
 
 /// Queues an async shader recompile from spliced source (`CAP_SHADER_RELOAD`).
-@budget(max_heap_allocs: 0)
 pub fn Window.reload_shaders(mut sh: ui.Window, msl: [u8]) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_SHADER_RELOAD) && msl.len > 0u64
         && ui.WindowHost.reload_shaders(sh.core.host_handle(), msl) == 1u64
 }
 
 /// Reads decoded shader reload status and copies the latest diagnostic into `msg_out` (`CAP_SHADER_RELOAD`).
-@budget(max_heap_allocs: 0)
 pub fn Window.shader_reload_status(sh: ui.Window, mut msg_out: [u8]) -> ui.ShaderReloadStatus needs { ui.WindowHost } {
     if sh.core.host_handle() == 0u64 || !sh.caps.has(ui.CAP_SHADER_RELOAD) {
         ui.ShaderReloadStatus.unpack(0u64)

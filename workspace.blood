@@ -1,2 +1,5 @@
 /// The components, and the copy of Blood's UI kit they draw with.
-Workspace { members: ["ui", "web", "desktop", "gallery", "gallery-desktop", "gallery-web", "example", "kit/*"] }
+Workspace {
+    members: ["ui", "web", "desktop", "gallery", "gallery-desktop", "gallery-web", "example", "kit/*"]
+    toolchain: "0.0.23"
+}

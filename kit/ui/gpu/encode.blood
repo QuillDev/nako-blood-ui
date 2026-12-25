@@ -17,8 +17,8 @@ fn theme_palette(theme: ui.tokens.Theme) -> ui.Theme {
 /// so pointer-clicked buttons do not stay painted as pressed/selected after release.
 @inline(always)
 @budget(max_heap_allocs: 0)
-fn paint_state(state: u8, focus_visible: bool) -> u8 {
-    if focus_visible { state } else { state & (255u8 ^ ui.engine.FOCUS) }
+fn paint_state(state: u8, focus_visible: bool, look: ui.FocusLook) -> u8 {
+    if focus_visible && look is .RingFill | .Fill { state } else { state & (255u8 ^ ui.engine.FOCUS) }
 }
 
 /// Resolves a state-dependent color override: pressed/focused prefers `pressed`, falling back to
@@ -180,7 +180,7 @@ priv fn resolve_backdrop_lin_y(decl: ui.engine.Decl, shown: ui.engine.Shown, the
                         break 0.5 * (lin_y(g.from) + lin_y(g.to))
                     }
                 } else {
-                    let fill = resolve_quad_fill(shown.style[p], pk is ui.engine.Kind.Button, paint_state(shown.state[p], shown.focus_visible), theme)
+                    let fill = resolve_quad_fill(shown.style[p], pk is ui.engine.Kind.Button, paint_state(shown.state[p], shown.focus_visible, shown.style[p].focus_look), theme)
                     if fill.a * pa >= 0.5 {
                         break lin_y(fill)
                     }
@@ -461,7 +461,8 @@ fn touches_clip(at: ui.Rect, clip: ui.Rect, pad: f32) -> bool {
         && at.x - pad < clip.x + clip.w && at.x + at.w + pad > clip.x
 }
 
-const FOCUS_OUTSET: f32 = 3.5
+/// The furthest a focus ring reaches past its control.
+const FOCUS_OUTSET: f32 = 4.0
 
 /// Metal's quad_vs pads by 1.5 pt, or 2.4 blur radii + |dy| + 2 pt
 /// for a shadow. Leave room for the border and the outset focus ring too.
@@ -945,13 +946,17 @@ priv fn emit_surface(shown: ui.engine.Shown, theme: ui.tokens.Theme, i: u64, is_
     let flags: u32 = (if eff_squircle { ui.engine.QUAD_SQUIRCLE } else { 0u32 })
         | quad_band_flags(mut bands, overlay, reach, clip, alpha > 0.0)
     if draw_focus {
-        // Leave two points of the surface between the control and its
-        // 1.5 pt ring. Both contours have the same corner centers.
-        let inset = FOCUS_OUTSET
-        let base_ink = theme_palette(theme).text
-        let ink = ui.Color { a: 0.80, ..base_ink }
+        // Both contours have the same corner centers. The window blends in linear light, so these
+        // are the finished colors.
+        let button = shown.style[i].focus_look is .Button
+        let inset: f32 = if button { 4.0 } else { 3.0 }
+        let ring_w: f32 = if button { 2.0 } else { 3.0 }
+        let ink = match theme {
+            ui.tokens.Theme.Dark => ui.Color.from_rgb(if button { 0x2c2c2d } else { 0x094684 }, 1.0)
+            ui.tokens.Theme.Light => ui.Color.from_rgb(if button { 0xd8d8d8 } else { 0x82bffd }, 1.0)
+        }
         let fq = ui.engine.quad(at.inset(-inset), clip, ui.engine.QUAD_RECT, flags, eff_radius + inset,
-            1.5, clear, ink, 0.0, 0.0, 0.0, alpha)
+            ring_w, clear, ink, 0.0, 0.0, 0.0, alpha)
         let fq2 = if asym {
             fq.with_radii(eff_radii[0u64] + inset, eff_radii[1u64] + inset, eff_radii[2u64] + inset, eff_radii[3u64] + inset)
         } else { fq }
@@ -1100,7 +1105,7 @@ priv fn emit_icons_before(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: u
         bands.icon_cur += 1u64
         if node < pn && node < n && decl.text_len[node] > 0u32 {
             emit_icon(ic.spec, shown.presented[node], safe_clip(shown.clip[node]), shown.clip_radii_at(node),
-                shown.style[node], paint_state(shown.state[node], shown.focus_visible), shown.alpha[node], decl.text_at[node], decl.text_len[node], theme, mut bands, mut fb)
+                shown.style[node], paint_state(shown.state[node], shown.focus_visible, shown.style[node].focus_look), shown.alpha[node], decl.text_at[node], decl.text_len[node], theme, mut bands, mut fb)
         }
     }
     let gi_from = shown.ghost_icons_from.to_u64()
@@ -1236,7 +1241,7 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
         }
         let is_run = (live && (k is ui.engine.Kind.Text || is_btn) && (decl.text_len[i] > 0u32 || has_preedit)) || has_ghost_run
         if !has_surface && !is_run { continue }
-        let state: u8 = if live { paint_state(shown.state[i], shown.focus_visible) } else { 0u8 }
+        let state: u8 = if live { paint_state(shown.state[i], shown.focus_visible, shown.style[i].focus_look) } else { 0u8 }
         emit_sidecars_before(decl, shown, theme, gctx, i, mut bands, mut fb)
         let at = shown.presented[i]
         let clip = safe_clip(shown.clip[i])
@@ -1363,7 +1368,7 @@ fn encode_through(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens
             if cur.row < i { encode_rows(decl, shown, theme, gctx, cur.row, i, mut cur.slide, mut cur.field_slide, mut bands, mut fb) }
             let at = shown.presented[i]
             emit_sidecars_before(decl, shown, theme, gctx, i, mut bands, mut fb)
-            if at.w > 0.0 && at.h > 0.0 && emit_surface(shown, theme, i, false, true, at, safe_clip(shown.clip[i]), shown.clip_radii_at(i), shown.alpha[i], mut bands, mut fb, paint_state(shown.state[i], shown.focus_visible)) {
+            if at.w > 0.0 && at.h > 0.0 && emit_surface(shown, theme, i, false, true, at, safe_clip(shown.clip[i]), shown.clip_radii_at(i), shown.alpha[i], mut bands, mut fb, paint_state(shown.state[i], shown.focus_visible, shown.style[i].focus_look)) {
                 record_live(mut fb, item, shown)
             }
             cur.row = i + 1
@@ -1458,7 +1463,7 @@ pub fn encode_gpu(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens
             let mark = item.mark
             if item.caret_ink && target < shown.style.len() && target < shown.state.len()
                 && shown.style[target].caret_ink is .None {
-                let state = paint_state(shown.state[target], shown.focus_visible)
+                let state = paint_state(shown.state[target], shown.focus_visible, shown.style[target].focus_look)
                 let fill = match resolve_ink_color(shown.style[target], state) {
                     .Some(c) => ui.Color { a: CARET_INK_ALPHA, ..c }
                     .None => caret_ink_for_luma(resolve_backdrop_lin_y(decl, shown, theme, target, true))

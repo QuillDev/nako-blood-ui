@@ -1,7 +1,7 @@
 /// Every component in its main states. All names and figures are made up.
 namespace gallery
 
-pub enum Msg { Typed { key: str, text: str }, Press { what: str }, Pick { index: u64 }, Sort { column: u64 } }
+pub enum Msg { Level(f32), Typed { key: str, text: str }, Press { what: str }, Pick { index: u64 }, Sort { column: u64 } }
 
 pub struct Gallery {
     pub paper: nako.ui.Paper<Msg> = nako.ui.Paper<Msg> {}
@@ -13,6 +13,8 @@ pub struct Gallery {
     pub selection: Option<nako.ui.Selection> = .None
     pub pointer_x: f32 = -1.0
     pub pointer_y: f32 = -1.0
+    level: f32 = 0.5
+    controls: nako.ui.Spot = nako.ui.Spot {}
     pub is_yes: bool = true
     pub tab: u64 = 0
     pub over: str = ""
@@ -58,6 +60,7 @@ priv fn press(what: str) -> Msg { Msg.Press { what: what.clone() } }
 
 pub fn Gallery.on(mut g: Gallery, msg: Msg) {
     match msg {
+        Msg.Level(value) => { g.level = value; g.over = "" }
         Msg.Typed { key, text } => { if key == "search" { g.search = text.clone(); g.list.active = 0 } else { let label = if g.typed is .Some(own) { own.label.clone() } else { "" }; g.typed = .Some(nako.ui.Draft { key: key.clone(), label, text: text.clone(), was: "", problem: g.problem(key, text) }) } }
         Msg.Pick { index } => { g.picked = index; g.over = "" }
         Msg.Sort { .. } => { g.is_down = !g.is_down }
@@ -65,6 +68,7 @@ pub fn Gallery.on(mut g: Gallery, msg: Msg) {
             "yes" => { g.is_yes = true }
             "no" => { g.is_yes = false }
             "list" | "dialog" | "drawer" => { g.over = what.clone(); g.list.seeks = true; g.search = "" }
+            "levels" => { g.over = "levels" }
             "close" => { g.over = "" }
             "light" => { g.is_dark = false }
             "dark" => { g.is_dark = true }
@@ -154,6 +158,8 @@ pub fn Gallery.compose(mut g: Gallery) {
     g.paper.segments(choices.next(120.0), nako.ui.Segments { label: "Ripe", words: ["Yes", "No"], picked: if g.is_yes { 0 } else { 1 } }, picks)
     g.paper.nav_item(choices.next(110.0), nako.ui.NavItem { label: "First tab", is_on: g.tab == 0 }, press("tab 0"))
     g.paper.nav_item(choices.next(110.0), nako.ui.NavItem { label: "Second tab", is_on: g.tab == 1 }, press("tab 1"))
+    g.controls = choices.next(360.0)
+    if g.is_loading { g.paper.bar(g.controls) }
 
     title = page.next(24.0)
     g.tops.push(title.y + moved.y - 16.0)

@@ -495,7 +495,6 @@ pub fn Runner.close<WinId, Msg>(mut r: ui.app.Runner<WinId, Msg>) needs { ui.Win
     r.shell_on_window = false
     r.quit_queued = false
     clear_carried_on_quit(mut r)
-    r.windowless_later_floor = 0u64
     r.route_ev_kind = 0u32
     r.closed_by_user.clear()
     r.shell_cmd_buf = ui.Cmds.new<Msg>()
@@ -666,6 +665,12 @@ pub fn Runner.window_handle<WinId: std.Eq, Msg>(r: ui.app.Runner<WinId, Msg>, id
     }
 }
 
+/// Whether window `id` has the keyboard. `Runner.window` says so too, but asks the desktop about its display each time.
+@budget(max_heap_allocs: 0)
+pub fn Runner.focused<WinId: std.Eq, Msg>(r: ui.app.Runner<WinId, Msg>, id: WinId) -> bool {
+    find_live(r, id) is .Some(ix) && r.live[ix].focused
+}
+
 pub fn Runner.window<WinId: std.Eq, Msg>(r: ui.app.Runner<WinId, Msg>, id: WinId) -> Option<ui.WindowInfo> needs { ui.WindowHost } {
     match find_live(r, id) {
         .Some(ix) => .Some(slot_window_info(r, ix))
@@ -693,7 +698,6 @@ priv fn front_slot<WinId, Msg>(r: ui.app.Runner<WinId, Msg>) -> Option<u64> {
     if r.live.len() > 0u64 { .Some(0u64) } else { .None }
 }
 
-@budget(max_heap_allocs: 0)
 priv fn slot_window_info<WinId, Msg>(r: ui.app.Runner<WinId, Msg>, ix: u64) -> ui.WindowInfo needs { ui.WindowHost } {
     let w = r.live[ix].session.scene.slab.v.vw
     let h = r.live[ix].session.scene.slab.v.vh
@@ -910,6 +914,7 @@ pub fn Runner.reconcile_windows<WinId: std.Copy + std.Eq, Msg>(mut r: ui.app.Run
                     let open_now = sample_host_clock(mut r)
                     if open_now > 0u64 { lw.session.sync_clock(open_now) }
                     r.live.push(move lw)
+                    follow_scale(mut r, r.live.len() - 1u64)
                     r.had_any_window = true
                     r.quit_fired = false
                 }
@@ -918,6 +923,12 @@ pub fn Runner.reconcile_windows<WinId: std.Copy + std.Eq, Msg>(mut r: ui.app.Run
         di += 1u64
     }
     if r.live.len() > 0u64 || (r.sh.quit_msg is .None) { r.quit_fired = false }
+}
+
+/// Takes the pixels a point of the display window `ix` is on, which changes only along with its size.
+priv fn follow_scale<WinId, Msg>(mut r: ui.app.Runner<WinId, Msg>, ix: u64) needs { ui.WindowHost } {
+    let grain = slot_window_info(r, ix).scale * r.live[ix].sh.ui_scale()
+    if grain > 0.0 && std.f32.is_finite(grain) { r.live[ix].session.scene.eph.grain = grain; r.live[ix].sh.core.grain = grain }
 }
 
 priv fn advance_step<WinId, Msg>(mut r: ui.app.Runner<WinId, Msg>) -> ui.app.TurnPump<Msg> needs { ui.WindowHost } {
@@ -1952,16 +1963,7 @@ priv fn advance_route<WinId: std.Copy + std.Eq, Msg: std.Clone>(mut r: ui.app.Ru
             continue
         }
         // Match polled event by monotonic window sequence id (safe across removals mid-batch).
-        let slot_opt: Option<u64> = .None
-        let j: u64 = 0u64
-        while j < r.live.len() {
-            if r.live[j].seq == seq { slot_opt = .Some(j); break }
-            j += 1u64
-        }
-        let ix = match slot_opt {
-            .Some(v) => v
-            .None => continue
-        }
+        let .Some(ix) = find_live_seq(r, seq) else { continue }
         if ev.kind == ui.engine.EV_QUIT {
             let wid = r.live[ix].id
             let slot_seq = r.live[ix].seq
@@ -2037,8 +2039,9 @@ priv fn advance_route<WinId: std.Copy + std.Eq, Msg: std.Clone>(mut r: ui.app.Ru
             r.phase = .Idle
             return .Done
         }
-        if ev.kind == ui.engine.EV_RESIZE && r.live[ix].has_change {
-            queue_window_change_for(mut r, ix)
+        if ev.kind == ui.engine.EV_RESIZE {
+            follow_scale(mut r, ix)
+            if r.live[ix].has_change { queue_window_change_for(mut r, ix) }
         }
     }
     finish_routing(mut r)
@@ -2202,7 +2205,7 @@ pub fn Runner.poll_and_begin_route<WinId: std.Copy + std.Eq, Msg: std.Clone>(mut
                 } else {
                     let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut r.ev_buf, start, start + PER_WINDOW_EVENT_CAP)
                     if has_parked {
-                        ui.WindowHost.poll_live(h, w_ms, mut into, Option<std.ffi.CFn<ui.LiveEventCAbi>>.Some { value: ui.WindowHost.live_relayout_sym() }, pool_id)
+                        ui.WindowHost.poll_live(h, w_ms, mut into, ui.live_relayout_fn(), pool_id)
                     } else {
                         ui.WindowHost.poll(h, w_ms, mut into)
                     }
@@ -2262,6 +2265,7 @@ pub fn Runner.after_route_draw<WinId: std.Copy + std.Eq, Msg: std.Clone>(mut r: 
         r.phase = .Idle
         return .Done
     }
+    if ev_kind == ui.engine.EV_RESIZE { follow_scale(mut r, ix) }
     if ev_kind == ui.engine.EV_RESIZE && r.live[ix].has_change {
         queue_window_change_for(mut r, ix)
     }

@@ -23,6 +23,17 @@
 #define UI_WINDOW_SCALE_1X        0x2000u
 #define UI_WINDOW_LIGHT           0x4000u
 #define UI_WINDOW_TABBED          0x8000u
+#define UI_WINDOW_FRAMELESS       0x10000u
+
+// What blood_ui_window_act does, and the bits blood_ui_window_state returns. Edges are xdg-shell's:
+// 1 top, 2 bottom, 4 left, 8 right. The state has the tiled ones from bit 4.
+#define UI_WINDOW_ACT_MINIMIZE 1u
+#define UI_WINDOW_ACT_MAXIMIZE 2u
+#define UI_WINDOW_ACT_MOVE     3u
+#define UI_WINDOW_ACT_RESIZE   4u
+#define UI_WINDOW_MAXIMIZED    1u
+#define UI_WINDOW_FULLSCREEN   2u
+#define UI_WINDOW_BARE         4u
 
 // Per-process window handle table capacity (matches pkg/ui/ui_host_table.h; handles pack
 // ((gen << 32) | (slot + 1)) for ABA safety; 0 is invalid/full).

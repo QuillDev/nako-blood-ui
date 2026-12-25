@@ -22,10 +22,11 @@ typedef struct WlClipOffer {
     struct wl_data_offer *offer;
     char                  mime[WL_CLIP_MIME_CAP];
     int                   rank;
+    bool                  files;
 } WlClipOffer;
 
 typedef struct WlClipState {
-    const LinuxShell              *owner;
+    LinuxShell                    *owner;
     struct wl_data_device_manager *mgr;
     uint32_t                       mgr_ver;
     struct wl_data_device         *dev;
@@ -91,7 +92,7 @@ static void wl_clip_destroy_slot(WlClipState *cs) {
     memset(cs, 0, sizeof(*cs));
 }
 
-static WlClipState *wl_clip_acquire(const LinuxShell *s) {
+static WlClipState *wl_clip_acquire(LinuxShell *s) {
     if (!s) return NULL;
     pthread_mutex_lock(&g_wl_clip_mu);
     WlClipState *slot = NULL;
@@ -157,6 +158,7 @@ static void wl_clip_offer_ev(void *d, struct wl_data_offer *offer, const char *m
     if (!cs || !offer || !mime) return;
     for (uint32_t i = 0u; i < WL_CLIP_PENDING_CAP; i++) {
         if (cs->pending_offers[i].offer == offer) {
+            if (strcmp(mime, "text/uri-list") == 0) cs->pending_offers[i].files = true;
             wl_clip_record_mime(cs->pending_offers[i].mime, WL_CLIP_MIME_CAP, &cs->pending_offers[i].rank, mime);
             return;
         }
@@ -204,30 +206,85 @@ static void wl_clip_dd_offer(void *d, struct wl_data_device *dev, struct wl_data
     wl_data_offer_add_listener(id, &wl_clip_offer_l, cs);
 }
 
+static void wl_drop_at(LinuxShell *s, wl_fixed_t x, wl_fixed_t y) {
+    double us = (double)ui_scale_of(s);
+    s->drop_x = wl_fixed_to_double(x) / us;
+    s->drop_y = wl_fixed_to_double(y) / us;
+}
+
 static void wl_clip_dd_enter(void *d, struct wl_data_device *dev, uint32_t ser, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *id) {
-    (void)dev; (void)sf; (void)x; (void)y;
+    (void)dev; (void)sf;
     WlClipState *cs = (WlClipState *)d;
     if (!cs) { if (id) wl_data_offer_destroy(id); return; }
     if (cs->dnd_offer && cs->dnd_offer != id) wl_data_offer_destroy(cs->dnd_offer);
     cs->dnd_offer = id;
     if (id) {
+        bool files = false;
+        for (uint32_t i = 0u; i < WL_CLIP_PENDING_CAP; i++) if (cs->pending_offers[i].offer == id) files = cs->pending_offers[i].files;
         (void)wl_clip_take_pending(cs, id, NULL, NULL);
-        wl_data_offer_accept(id, ser, NULL);
+        wl_data_offer_accept(id, ser, files ? "text/uri-list" : NULL);
+        if (cs->mgr_ver >= 3u) {
+            uint32_t act = files ? WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY : WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
+            wl_data_offer_set_actions(id, act, act);
+        }
+        cs->owner->drop_over = files;
+        wl_drop_at(cs->owner, x, y);
     }
 }
 
 static void wl_clip_dd_leave(void *d, struct wl_data_device *dev) {
     (void)dev;
     WlClipState *cs = (WlClipState *)d;
+    if (cs) cs->owner->drop_over = false;
     if (cs && cs->dnd_offer) {
         wl_data_offer_destroy(cs->dnd_offer);
         cs->dnd_offer = NULL;
     }
 }
 static void wl_clip_dd_motion(void *d, struct wl_data_device *dev, uint32_t tm, wl_fixed_t x, wl_fixed_t y) {
-    (void)d; (void)dev; (void)tm; (void)x; (void)y;
+    (void)dev; (void)tm;
+    WlClipState *cs = (WlClipState *)d;
+    if (cs) wl_drop_at(cs->owner, x, y);
 }
-static void wl_clip_dd_drop(void *d, struct wl_data_device *dev) { (void)d; (void)dev; }
+// Asks for the list. wayland_drop_pump reads it as it arrives, so a slow app can't hold the window up.
+static void wl_clip_dd_drop(void *d, struct wl_data_device *dev) {
+    (void)dev;
+    WlClipState *cs = (WlClipState *)d;
+    if (!cs || !cs->dnd_offer || !cs->owner->drop_over) return;
+    LinuxShell *s = cs->owner;
+    s->drop_over = false;
+    int fds[2];
+    if (pipe(fds) != 0) return;
+    for (int i = 0; i < 2; i++) (void)fcntl(fds[i], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(fds[0], F_SETFL, O_NONBLOCK);
+    drop_clear(s);
+    s->drop_fd = fds[0];
+    s->drop_until_ns = mono_ns() + DROP_WAIT_NS;
+    s->drop_offer = cs->dnd_offer;
+    cs->dnd_offer = NULL;
+    wl_data_offer_receive(s->drop_offer, "text/uri-list", fds[1]);
+    close(fds[1]);
+}
+
+UI_LINUX_INTERNAL void wayland_drop_pump(LinuxShell *s) {
+    uint8_t chunk[4096];
+    for (;;) {
+        ssize_t n = read(s->drop_fd, chunk, sizeof chunk);
+        if (n > 0 && drop_append(s, chunk, (size_t)n)) continue;
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && mono_ns() < s->drop_until_ns) return;
+        if (n != 0 || s->drop_len == 0u) { drop_clear(s); return; }
+        break;
+    }
+    WlClipState *cs = wl_clip_find(s);
+    if (cs && cs->mgr_ver >= 3u) wl_data_offer_finish(s->drop_offer);
+    wl_data_offer_destroy(s->drop_offer);
+    s->drop_offer = NULL;
+    close(s->drop_fd);
+    s->drop_fd = -1;
+    s->drop_ready = true;
+    if (wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) shell_die(s);
+}
 
 static void wl_clip_dd_selection(void *d, struct wl_data_device *dev, struct wl_data_offer *id) {
     (void)dev;
@@ -450,8 +507,13 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
     double us = (double)ui_scale_of(s);
     s->ptr_x = wl_fixed_to_double(x) / us;
     s->ptr_y = wl_fixed_to_double(y) / us;
+    push_point(s, EV_MOVE, s->ptr_x, s->ptr_y);
 }
-static void ptr_leave(void *d, struct wl_pointer *p, uint32_t ser, struct wl_surface *sf) { (void)d; (void)p; (void)ser; (void)sf; }
+// A point outside the window, so nothing in it stays hovered.
+static void ptr_leave(void *d, struct wl_pointer *p, uint32_t ser, struct wl_surface *sf) {
+    (void)p; (void)ser; (void)sf;
+    push_point((LinuxShell *)d, EV_MOVE, -1.0, -1.0);
+}
 static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
     (void)p; (void)t;
     LinuxShell *s = d;
@@ -464,24 +526,30 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, 
 static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t, uint32_t button, uint32_t state) {
     (void)p; (void)t;
     LinuxShell *s = d;
-    if (state == WL_POINTER_BUTTON_STATE_PRESSED) wl_clip_set_serial(s, ser);
-    if (button == 0x110u) push_point(s, state == WL_POINTER_BUTTON_STATE_PRESSED ? EV_DOWN : EV_UP, s->ptr_x, s->ptr_y);
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED) { wl_clip_set_serial(s, ser); s->press_serial = ser; }
+    // BTN_LEFT, BTN_RIGHT and BTN_MIDDLE are in the order EV_DOWN numbers them.
+    if (button >= 0x110u && button <= 0x112u) push_button(s, state == WL_POINTER_BUTTON_STATE_PRESSED ? EV_DOWN : EV_UP, button - 0x110u, s->ptr_x, s->ptr_y);
 }
-// Wayland scrolls down by positive points; the Mac's deltas run the other way, a wheel notch at 24.
+// Wayland scrolls down by positive points; the Mac's deltas run the other way.
 static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
     (void)p; (void)t;
     LinuxShell *s = d;
     if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
-    double dy = -wl_fixed_to_double(v) * (s->axis_fine ? 1.0 : 2.4);
-    ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .b = clamp_fp16(dy), .t_ns = mono_ns() });
+    // Without a count of notches, one is taken to be 10 points, as most compositors send.
+    double dy = s->axis_fine ? -wl_fixed_to_double(v) : -(s->axis_steps ? (double)s->axis_steps : wl_fixed_to_double(v) / 10.0) * WHEEL_NOTCH;
+    s->axis_steps = 0;
+    ui_linux_push(s, (HostEvent){ .kind = EV_SCROLL, .mods = s->axis_fine ? UI_WHEEL_PRECISE : 0u, .b = clamp_fp16(dy), .t_ns = mono_ns() });
 }
-static void ptr_frame(void *d, struct wl_pointer *p) { (void)d; (void)p; }
+static void ptr_frame(void *d, struct wl_pointer *p) { (void)p; ((LinuxShell *)d)->axis_steps = 0; }
 static void ptr_source(void *d, struct wl_pointer *p, uint32_t source) {
     (void)p;
     ((LinuxShell *)d)->axis_fine = source == WL_POINTER_AXIS_SOURCE_FINGER || source == WL_POINTER_AXIS_SOURCE_CONTINUOUS;
 }
 static void ptr_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis) { (void)d; (void)p; (void)t; (void)axis; }
-static void ptr_discrete(void *d, struct wl_pointer *p, uint32_t axis, int32_t v) { (void)d; (void)p; (void)axis; (void)v; }
+static void ptr_discrete(void *d, struct wl_pointer *p, uint32_t axis, int32_t v) {
+    (void)p;
+    if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) ((LinuxShell *)d)->axis_steps = v;
+}
 static const struct wl_pointer_listener ptr_l = {
     .enter = ptr_enter, .leave = ptr_leave, .motion = ptr_motion, .button = ptr_button, .axis = ptr_axis,
     .frame = ptr_frame, .axis_source = ptr_source, .axis_stop = ptr_stop, .axis_discrete = ptr_discrete,
@@ -495,8 +563,32 @@ static void release_wl_keyboard(LinuxShell *s) {
     s->rep_active = false;
 }
 
+static void pinch_begin(void *d, struct zwp_pointer_gesture_pinch_v1 *p, uint32_t ser, uint32_t t, struct wl_surface *sf, uint32_t fingers) {
+    (void)p; (void)ser; (void)t; (void)sf; (void)fingers;
+    ((LinuxShell *)d)->pinch_at = 1.0;
+}
+static void pinch_update(void *d, struct zwp_pointer_gesture_pinch_v1 *p, uint32_t t, wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t scale, wl_fixed_t turn) {
+    (void)p; (void)t; (void)dx; (void)dy; (void)turn;
+    LinuxShell *s = d;
+    double now = wl_fixed_to_double(scale);
+    if (!(now > 0.0) || !(s->pinch_at > 0.0)) return;
+    s->pinch_by = (s->pinched ? s->pinch_by : 1.0) * now / s->pinch_at;
+    s->pinch_at = now;
+    s->pinched = true;
+}
+static void pinch_end(void *d, struct zwp_pointer_gesture_pinch_v1 *p, uint32_t ser, uint32_t t, int32_t cancelled) { (void)d; (void)p; (void)ser; (void)t; (void)cancelled; }
+static const struct zwp_pointer_gesture_pinch_v1_listener pinch_l = { .begin = pinch_begin, .update = pinch_update, .end = pinch_end };
+
+// The seat and the gestures can be announced in either order.
+static void ensure_pinch(LinuxShell *s) {
+    if (s->pinch || !s->gestures || !s->wl_ptr) return;
+    s->pinch = zwp_pointer_gestures_v1_get_pinch_gesture(s->gestures, s->wl_ptr);
+    if (s->pinch) zwp_pointer_gesture_pinch_v1_add_listener(s->pinch, &pinch_l, s);
+}
+
 static void release_wl_pointer(LinuxShell *s) {
     if (!s->wl_ptr) return;
+    if (s->pinch) { zwp_pointer_gesture_pinch_v1_destroy(s->pinch); s->pinch = NULL; }
     if (s->wl_seat_ver >= 3u) wl_pointer_release(s->wl_ptr);
     else wl_pointer_destroy(s->wl_ptr);
     s->wl_ptr = NULL;
@@ -516,6 +608,7 @@ static void seat_caps(void *d, struct wl_seat *seat, uint32_t caps) {
         if (!s->wl_ptr) {
             s->wl_ptr = wl_seat_get_pointer(seat);
             if (s->wl_ptr) wl_pointer_add_listener(s->wl_ptr, &ptr_l, s);
+            ensure_pinch(s);
         }
     } else if (s->wl_ptr) {
         release_wl_pointer(s);
@@ -583,9 +676,16 @@ static void top_configure(void *d, struct xdg_toplevel *t, int32_t w, int32_t h,
     s->pending_w = w;
     s->pending_h = h;
     s->pending_full = false;
+    s->pending_max = false;
+    s->pending_tiled = 0u;
     const uint32_t *st;
     wl_array_for_each(st, states) {
         if (*st == XDG_TOPLEVEL_STATE_FULLSCREEN) s->pending_full = true;
+        if (*st == XDG_TOPLEVEL_STATE_MAXIMIZED) s->pending_max = true;
+        if (*st == XDG_TOPLEVEL_STATE_TILED_TOP) s->pending_tiled |= 1u;
+        if (*st == XDG_TOPLEVEL_STATE_TILED_BOTTOM) s->pending_tiled |= 2u;
+        if (*st == XDG_TOPLEVEL_STATE_TILED_LEFT) s->pending_tiled |= 4u;
+        if (*st == XDG_TOPLEVEL_STATE_TILED_RIGHT) s->pending_tiled |= 8u;
     }
 }
 static void top_close(void *d, struct xdg_toplevel *t) {
@@ -597,8 +697,15 @@ static const struct xdg_toplevel_listener top_l = { .configure = top_configure, 
 static void surf_configure(void *d, struct xdg_surface *xs, uint32_t ser) {
     LinuxShell *s = d;
     xdg_surface_ack_configure(xs, ser);
+    bool was_big = s->fullscreen || s->maximized;
+    bool big = s->pending_full || s->pending_max;
+    if (big && !was_big) { s->float_w = s->w_pt; s->float_h = s->h_pt; }
     s->fullscreen = s->pending_full;
+    s->maximized = s->pending_max;
+    s->tiled = s->pending_tiled;
     s->configured = true;
+    // Coming back, a compositor may leave the size to the app.
+    if (was_big && !big && (s->pending_w <= 0 || s->pending_h <= 0) && s->float_w > 0u && s->float_h > 0u) set_size(s, s->float_w, s->float_h);
     if (s->pending_w > 0 && s->pending_h > 0) {
         float ui_sc = ui_scale_of(s);
         long rw = lroundf((float)s->pending_w / ui_sc);
@@ -699,7 +806,10 @@ static const struct zwp_text_input_v3_listener ti_l = {
 };
 #endif
 
-static void deco_configure(void *d, struct zxdg_toplevel_decoration_v1 *deco, uint32_t mode) { (void)d; (void)deco; (void)mode; }
+static void deco_configure(void *d, struct zxdg_toplevel_decoration_v1 *deco, uint32_t mode) {
+    (void)deco;
+    ((LinuxShell *)d)->system_frame = mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
+}
 static const struct zxdg_toplevel_decoration_v1_listener deco_l = { .configure = deco_configure };
 
 static void reg_global(void *d, struct wl_registry *reg, uint32_t name, const char *iface, uint32_t ver) {
@@ -713,6 +823,11 @@ static void reg_global(void *d, struct wl_registry *reg, uint32_t name, const ch
         if (s->xdg_base) xdg_wm_base_add_listener(s->xdg_base, &wm_l, s);
     } else if (strcmp(iface, zxdg_decoration_manager_v1_interface.name) == 0 && !s->deco_mgr) {
         s->deco_mgr = wl_registry_bind(reg, name, &zxdg_decoration_manager_v1_interface, 1);
+    } else if (strcmp(iface, xdg_activation_v1_interface.name) == 0 && !s->activation) {
+        s->activation = wl_registry_bind(reg, name, &xdg_activation_v1_interface, 1);
+    } else if (strcmp(iface, zwp_pointer_gestures_v1_interface.name) == 0 && !s->gestures) {
+        s->gestures = wl_registry_bind(reg, name, &zwp_pointer_gestures_v1_interface, 1);
+        ensure_pinch(s);
 #if UI_LINUX_HAS_TEXT_INPUT
     } else if (strcmp(iface, zwp_text_input_manager_v3_interface.name) == 0 && !s->ti_mgr) {
         s->ti_mgr = wl_registry_bind(reg, name, &zwp_text_input_manager_v3_interface, 1);
@@ -720,7 +835,7 @@ static void reg_global(void *d, struct wl_registry *reg, uint32_t name, const ch
     } else if (strcmp(iface, wl_data_device_manager_interface.name) == 0) {
         WlClipState *cs = wl_clip_find(s);
         if (cs && !cs->mgr) {
-            uint32_t bind_ver = ver < 2u ? ver : 2u;
+            uint32_t bind_ver = ver < 3u ? ver : 3u;
             cs->mgr = wl_registry_bind(reg, name, &wl_data_device_manager_interface, bind_ver);
             if (cs->mgr) {
                 cs->mgr_ver = bind_ver;
@@ -760,6 +875,7 @@ static void app_id_of(const char *title, char *out, size_t cap) {
 }
 
 UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
+    drop_clear(s);
     wl_clip_release(s);
 #if UI_LINUX_HAS_TEXT_INPUT
     if (s->ti) { zwp_text_input_v3_destroy(s->ti); s->ti = NULL; }
@@ -790,6 +906,10 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
     s->out_n = 0;
     s->active_out = 0;
     s->has_active_out = false;
+    if (s->raise_token) { xdg_activation_token_v1_destroy(s->raise_token); s->raise_token = NULL; }
+    if (s->activation) { xdg_activation_v1_destroy(s->activation); s->activation = NULL; }
+    if (s->pinch) { zwp_pointer_gesture_pinch_v1_destroy(s->pinch); s->pinch = NULL; }
+    if (s->gestures) { zwp_pointer_gestures_v1_destroy(s->gestures); s->gestures = NULL; }
     if (s->deco_mgr) { zxdg_decoration_manager_v1_destroy(s->deco_mgr); s->deco_mgr = NULL; }
     if (s->xdg_base) { xdg_wm_base_destroy(s->xdg_base); s->xdg_base = NULL; }
     if (s->wl_comp) { wl_compositor_destroy(s->wl_comp); s->wl_comp = NULL; }
@@ -843,7 +963,7 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
         s->deco = zxdg_decoration_manager_v1_get_toplevel_decoration(s->deco_mgr, s->xdg_top);
         if (s->deco) {
             zxdg_toplevel_decoration_v1_add_listener(s->deco, &deco_l, s);
-            uint32_t mode = s->is_panel
+            uint32_t mode = s->is_panel || s->frameless
                 ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE
                 : ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
             zxdg_toplevel_decoration_v1_set_mode(s->deco, mode);
@@ -999,6 +1119,41 @@ UI_LINUX_INTERNAL void wayland_set_title(LinuxShell *s) {
     if (!s || !s->xdg_top) return;
     xdg_toplevel_set_title(s->xdg_top, s->title);
     if (s->wl_dpy && wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) shell_die(s);
+}
+
+UI_LINUX_INTERNAL uint64_t wayland_window_act(LinuxShell *s, uint64_t act, uint32_t edges) {
+    if (!s->xdg_top) return 0;
+    if (act == UI_WINDOW_ACT_MINIMIZE) xdg_toplevel_set_minimized(s->xdg_top);
+    else if (act == UI_WINDOW_ACT_MAXIMIZE && s->maximized) xdg_toplevel_unset_maximized(s->xdg_top);
+    else if (act == UI_WINDOW_ACT_MAXIMIZE) xdg_toplevel_set_maximized(s->xdg_top);
+    else if (act == UI_WINDOW_ACT_MOVE && s->wl_seat) xdg_toplevel_move(s->xdg_top, s->wl_seat, s->press_serial);
+    else if (act == UI_WINDOW_ACT_RESIZE && s->wl_seat) xdg_toplevel_resize(s->xdg_top, s->wl_seat, s->press_serial, edges);
+    else return 0;
+    wl_display_flush(s->wl_dpy);
+    return 1;
+}
+
+static void raise_done(void *d, struct xdg_activation_token_v1 *t, const char *token) {
+    LinuxShell *s = d;
+    if (s->activation && s->wl_surf) xdg_activation_v1_activate(s->activation, token, s->wl_surf);
+    xdg_activation_token_v1_destroy(t);
+    s->raise_token = NULL;
+    wl_display_flush(s->wl_dpy);
+}
+static const struct xdg_activation_token_v1_listener raise_l = { .done = raise_done };
+
+// Brings the window forward. Without a token from the click that asked, the desktop may only mark it.
+UI_LINUX_INTERNAL uint64_t wayland_raise(LinuxShell *s, const char *token) {
+    if (!s->activation || !s->wl_surf) return 0;
+    if (token[0]) xdg_activation_v1_activate(s->activation, token, s->wl_surf);
+    else if (!s->raise_token) {
+        s->raise_token = xdg_activation_v1_get_activation_token(s->activation);
+        xdg_activation_token_v1_add_listener(s->raise_token, &raise_l, s);
+        xdg_activation_token_v1_set_surface(s->raise_token, s->wl_surf);
+        xdg_activation_token_v1_commit(s->raise_token);
+    }
+    wl_display_flush(s->wl_dpy);
+    return 1;
 }
 
 UI_LINUX_INTERNAL uint64_t wayland_toggle_fullscreen(LinuxShell *s) {

@@ -2,7 +2,7 @@
 namespace gallery.desktop
 
 fn draw(g: gallery.Gallery, mut v: ui.View<gallery.Msg>) {
-    g.paper.show(mut v, { (key: str, text: str) -> gallery.Msg => gallery.Msg.Typed { key: key.clone(), text: text.clone() } })
+    g.draw(mut v)
 }
 fn on(mut g: gallery.Gallery, move msg: gallery.Msg, mut _cmds: ui.Cmds<gallery.Msg>) { g.on(msg) }
 fn start() -> u8 needs { ui.WindowHost } {

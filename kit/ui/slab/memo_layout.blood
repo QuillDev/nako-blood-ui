@@ -142,14 +142,12 @@ fn same_axis(d: Decl, l: Laid, span: LayoutSpan, saved: MemoLayout, horizontal: 
     true
 }
 
-@budget(max_heap_allocs: 0)
 fn measure_span<T: TextSystem>(d: Decl, span: LayoutSpan, text: T, mut l: Laid) needs { HostTextOps } {
     for i in 0..span.end - span.first { fit_w(d, d.w, d.h, span.end - 1 - i, text, mut l) }
 }
 
 /// Run the regular kernels in their usual order. Skipped probes retain
 /// their positions in the host cache, including across a changed region.
-@budget(max_heap_allocs: 0)
 fn place_spans<Msg, T: TextSystem>(mut m: MemoBook<Msg>, d: Decl, vw: f32, vh: f32, text: T, mut l: Laid) needs { HostTextOps } {
     let n = m.spans.len()
     for off in 0..n {

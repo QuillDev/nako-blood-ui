@@ -1128,7 +1128,7 @@ priv fn ll_hit_key(ov: bool, band: u32, rank: u8, order: u64) -> u64 {
 @budget(max_heap_allocs: 0)
 priv fn ll_ink_color(st: ui.Style, s: ui.engine.Shown, idx: u64, fallback: ui.Color) -> ui.Color {
     let bits: u8 = if idx < s.state.len() { s.state[idx] } else { 0u8 }
-    match ui.engine.resolve_ink_color(st, ui.engine.paint_state(bits, s.focus_visible)) {
+    match ui.engine.resolve_ink_color(st, ui.engine.paint_state(bits, s.focus_visible, st.focus_look)) {
         .Some(c) => c
         .None => fallback
     }
@@ -1553,7 +1553,7 @@ priv fn ll_compute_bands(d: ui.engine.Decl, s: ui.engine.Shown, pal: ui.Theme, t
                 let has_body = true
                 let fill = ui.Color.clear()
                 if !vibrancy && gradient_none {
-                    fill = ui.engine.resolve_quad_fill(st, is_btn, ui.engine.paint_state(s.state[i], s.focus_visible), theme)
+                    fill = ui.engine.resolve_quad_fill(st, is_btn, ui.engine.paint_state(s.state[i], s.focus_visible, st.focus_look), theme)
                     if !(frost > 0.0) && !keep_clear && !is_glass && !(fill.a > 0.0)
                         && !(border_w > 0.0) && !(shadow_alpha > 0.0) {
                         has_body = false
@@ -1864,7 +1864,7 @@ priv fn ll_node_contrast(
         let fa: f32 = if complex {
             s.alpha[j]
         } else {
-            let fc = ui.engine.resolve_quad_fill(stj, kj is ui.engine.Kind.Button, ui.engine.paint_state(s.state[j], s.focus_visible), theme)
+            let fc = ui.engine.resolve_quad_fill(stj, kj is ui.engine.Kind.Button, ui.engine.paint_state(s.state[j], s.focus_visible, stj.focus_look), theme)
             fc.a * s.alpha[j]
         }
         if !complex && !(fa > 0.0) { continue }
@@ -1972,7 +1972,7 @@ priv fn ll_node_contrast(
             if is_surface || ll_has_complex_bg(stj, s.alpha[j]) {
                 unknown_bg = true
             } else {
-                let fc = ui.engine.resolve_quad_fill(stj, kj is ui.engine.Kind.Button, ui.engine.paint_state(s.state[j], s.focus_visible), theme)
+                let fc = ui.engine.resolve_quad_fill(stj, kj is ui.engine.Kind.Button, ui.engine.paint_state(s.state[j], s.focus_visible, stj.focus_look), theme)
                 let a = ui.clamp01(fc.a * s.alpha[j])
                 if a > 0.0 {
                     let inv = 1.0 - a

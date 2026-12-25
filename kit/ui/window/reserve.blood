@@ -738,6 +738,7 @@ pub fn reserve_membership(mut m: Membership, cap: u64) {
 
 pub fn reserve_frame_data(mut f: FrameData, cap: u64) {
     grow_vec(mut f.tabs, cap)
+    grow_vec(mut f.stops, cap)
     grow_vec(mut f.scrolls, cap)
     grow_vec(mut f.editors, cap)
     grow_vec(mut f.fields, cap)

@@ -72,11 +72,17 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 |---|---|
 | Browser (Wasm) | Used by a real app, tested in Chrome only |
 | Linux window | The gallery runs on X11. Pictures show only their letters, loading bars don't shimmer, and the clipboard, links and downloads aren't connected |
-| macOS, Windows, iOS, Android | Not tested. Their hosts aren't in `kit` yet, and each needs text sizes like `desktop/text.blood` |
+| Windows | Use the separate `blood-ui-windows` host. |
+| Android | The native window is in `kit/ui/android`. The app provides its platform bridge. |
+| macOS, iOS | Not tested. |
 
 ## Use it
 
-Built with Blood 0.0.19. Put this in `package.blood` with a full commit hash, then run `blood pkg lock`:
+For native apps, pin this repository as a submodule and include `nako-blood-ui/kit/*` and `nako-blood-ui/ui` in `workspace.blood`. On Windows also include `blood-ui-windows/host` from [the Windows host](https://github.com/QuillDev/blood-ui-windows), not its example kit. Native host calls need workspace access to `std.Unsafe`.
+
+`nako.ui` includes retained controls for `ui.View` alongside `Paper`: actions, icon buttons, menu items, popups, sliders, scroll bars, title bars and resize grips. `file_paths` reads a dropped file list. See `gallery/controls.blood` for the same controls in a browser and a native window.
+
+Built with Blood 0.0.23. For a browser app, put this in `package.blood` with a full commit hash, then run `blood pkg lock`:
 
 ```blood
 deps: [

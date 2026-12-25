@@ -1,0 +1,49 @@
+namespace nako.ui
+
+test "a file drop keeps local names and shares but skips remote authorities and embedded NULs" {
+    let paths = file_paths("# files\r\nfile:///D:/two%20words/%E6%97%A5%23%25.txt\r\nfile://remote/ignored\nfile:///bad%00name\nfile:////server/share/a.txt\r\n", true)
+    assert paths.len() == 2
+    assert paths[0] == "D:/two words/日#%.txt" && paths[1] == "//server/share/a.txt"
+    let local = file_paths("FILE://localhost/a+b", false)
+    assert local.len() == 1 && local[0] == "/a+b"
+}
+
+test "a title bar ignores jitter, moves after a drag and maximizes on a double click" {
+    let e = ui.InputEvent { kind: .Down { button: .Left, clicks: 1 }, x: 10.0, y: 12.0, rect: ui.Rect.new(40.0, 0.0, 300.0, 32.0), mods: ui.Mods {}, time_ns: 1 }
+    let .Some(.Grab(from)) = drag_reply(e, .None) else { assert false; return }
+    e.kind = .Move
+    e.x = 12.0
+    assert drag_reply(e, from) is .None
+    e.x = 30.0
+    assert drag_reply(e, from) is .Some(.Act(.Move))
+    e.kind = .Down { button: .Left, clicks: 2 }
+    assert drag_reply(e, .None) is .Some(.Act(.Maximize))
+}
+
+test "compact menus shift left or shrink to fit the screen" {
+    assert popup_width(360.0, 310.0, 160.0) == (192.0, 160.0)
+    assert popup_width(140.0, 0.0, 160.0) == (8.0, 124.0)
+}
+
+test "dragging past either end of the slider stops at its limits" {
+    let e = ui.DragEvent { kind: .Move, x: 10.0, y: 0.0, start_x: 30.0, start_y: 0.0, dx: -20.0, dy: 0.0, rect: ui.Rect.new(20.0, 0.0, 118.0, 24.0) }
+    assert part_at(e, 9.0) == 0.0
+    e.x = 54.0
+    assert part_at(e, 9.0) == 0.25
+    e.x = 150.0
+    assert part_at(e, 9.0) == 1.0
+}
+
+test "dragging the scrollbar to the end scrolls only its page and releasing stops it" {
+    let a = Bar { id: ui.Id.root(), rect: ui.Rect.new(0.0, 0.0, 100.0, 100.0), at: 0.0, most: 300.0 }
+    let b = Bar { id: a.id.child("inner"), ..a }
+    let bars = Bars { items: [a, b] }
+    bars.act(.Press { id: b.id, y: 8.0 })
+    bars.act(.Move(120.0))
+    let _ = bars.update([a, b], 1) { _, to, _ => .Some(to) }
+    assert bars.items[0].at == 0.0 && bars.items[1].at == 300.0
+    bars.act(.Release)
+    bars.act(.Move(8.0))
+    let _ = bars.update([a, bars.items[1]], 2) { _, to, _ => .Some(to) }
+    assert bars.items[1].at == 300.0
+}

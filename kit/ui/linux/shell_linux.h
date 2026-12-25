@@ -10,6 +10,8 @@
 #if UI_LINUX_HAS_SHELL
 #include "third_party/xdg-shell-client-protocol.h"
 #include "third_party/xdg-decoration-unstable-v1-client-protocol.h"
+#include "third_party/xdg-activation-v1-client-protocol.h"
+#include "third_party/pointer-gestures-unstable-v1-client-protocol.h"
 #if UI_LINUX_HAS_TEXT_INPUT
 #include "third_party/text-input-unstable-v3-client-protocol.h"
 #endif
@@ -62,6 +64,10 @@
 #define BENCH_MAX   512u
 #define MAX_OUTPUTS 8u
 #define TICK_NS     8333333uLL
+// Without a graphics card the processor draws every frame, so animations take fewer.
+#define SLOW_TICK_NS 33333333uLL
+// Points a mouse wheel scrolls a notch, as in Chromium and the Rust app.
+#define WHEEL_NOTCH 120
 #define WL_FRAME_WAIT_NS 100000000uLL
 
 #define EV_TICK   1u
@@ -83,6 +89,10 @@
 #define MOD_ALT     4u
 #define MOD_SUPER   8u
 #define MOD_REPEAT  16u
+// EV_DOWN and EV_UP carry the button in mods bits 16..17: 0 left, 1 right, 2 middle.
+#define BUTTON_SHIFT 16u
+#define DROP_MAX     (1024u * 1024u)
+#define DROP_WAIT_NS 5000000000uLL
 _Static_assert(MOD_REPEAT == UI_MOD_REPEAT, "MOD_REPEAT must match UI_MOD_REPEAT");
 
 typedef struct LinuxShell {
@@ -98,10 +108,18 @@ typedef struct LinuxShell {
     atomic_bool   dead;
     bool          focused;
     bool          is_panel;
+    bool          placed;
     bool          is_overlay;
     bool          no_key;
     bool          ignores_mouse;
     bool          activating;
+    bool          frameless;
+    // Whether the system draws the frame anyway, and the edges against another window.
+    bool          system_frame;
+    bool          maximized;
+    uint32_t      tiled;
+    // The size to go back to from maximized or full screen.
+    uint32_t      float_w, float_h;
     uint64_t      next_tick_ns;
     char          title[256];
 
@@ -125,6 +143,10 @@ typedef struct LinuxShell {
     int32_t               wl_buffer_scale;
     struct xdg_wm_base   *xdg_base;
     struct zxdg_decoration_manager_v1 *deco_mgr;
+    struct xdg_activation_v1 *activation;
+    struct zwp_pointer_gestures_v1 *gestures;
+    struct zwp_pointer_gesture_pinch_v1 *pinch;
+    struct xdg_activation_token_v1 *raise_token;
     struct zxdg_toplevel_decoration_v1 *deco;
     struct wl_seat       *wl_seat;
     uint32_t              wl_seat_ver;
@@ -159,8 +181,30 @@ typedef struct LinuxShell {
     bool                  configured;
     int32_t               pending_w, pending_h;
     bool                  pending_full;
+    bool                  pending_max;
+    uint32_t              pending_tiled;
+    uint32_t              press_serial;
     double                ptr_x, ptr_y;
+    // How far a trackpad pinch has grown since it was last read, and its scale at the last update.
+    double                pinch_by, pinch_at;
+    bool                  pinched;
+
+    // Files dragged from another app: whether they are over the window, where they last were, and
+    // the text/uri-list they left. On Wayland the list arrives through drop_fd.
+    bool                  drop_over;
+    double                drop_x, drop_y;
+    int                   drop_fd;
+    uint64_t              drop_until_ns;
+    uint8_t              *drop_buf;
+    size_t                drop_len, drop_cap;
+    bool                  drop_ready;
+    struct wl_data_offer *drop_offer;
+    xcb_window_t          drop_from;
+    xcb_atom_t            xdnd_aware, xdnd_enter, xdnd_position, xdnd_status, xdnd_leave, xdnd_drop, xdnd_finished;
+    xcb_atom_t            net_max_v, net_max_h, net_moveresize, wm_change_state;
+    xcb_atom_t            xdnd_selection, xdnd_types, xdnd_copy, uri_list;
     bool                  axis_fine;
+    int32_t               axis_steps;
 
     // Keyboard: xkbcommon state, and key repeat on Wayland (X11 repeats on its own).
     struct xkb_context   *xkb_ctx;
@@ -227,6 +271,16 @@ typedef struct LinuxShell {
     UiImeCommitQueue ime_commits;
 #endif
 
+    bool      theme_light;
+
+    // Reusable per-shell scratch buffers for lowering IconRun entries into TextRuns.
+    TextRun  *icon_runs;
+    size_t    icon_runs_cap;
+    uint8_t  *icon_text;
+    size_t    icon_text_cap;
+    ClipRect *icon_clips;
+    size_t    icon_clips_cap;
+
     // Headless telemetry: frames by kind, and GPU submit samples (microseconds).
     uint32_t  paint_n, relayout_n, rebuild_n;
     uint64_t  gpu_us[BENCH_MAX];
@@ -251,6 +305,9 @@ UI_LINUX_INTERNAL void     drain_wake(LinuxShell *s);
 UI_LINUX_INTERNAL void     set_focus(LinuxShell *s, bool on);
 UI_LINUX_INTERNAL int32_t  clamp_fp16(double v);
 UI_LINUX_INTERNAL void     push_point(LinuxShell *s, uint32_t kind, double x_pt, double y_pt);
+UI_LINUX_INTERNAL void     push_button(LinuxShell *s, uint32_t kind, uint32_t button, double x_pt, double y_pt);
+UI_LINUX_INTERNAL void     drop_clear(LinuxShell *s);
+UI_LINUX_INTERNAL bool     drop_append(LinuxShell *s, const uint8_t *data, size_t len);
 UI_LINUX_INTERNAL float    ui_scale_of(const LinuxShell *s);
 UI_LINUX_INTERNAL float    effective_scale(const LinuxShell *s);
 UI_LINUX_INTERNAL void     ui_linux_wayland_gpu_dims(LinuxShell *s, float es, uint32_t *gw_out, uint32_t *gh_out, float *es_out);
@@ -274,6 +331,9 @@ UI_LINUX_INTERNAL void     wayland_dispatch_pending(LinuxShell *s);
 UI_LINUX_INTERNAL void     wayland_request_frame(LinuxShell *s);
 UI_LINUX_INTERNAL void     wayland_drop_frame(LinuxShell *s);
 UI_LINUX_INTERNAL bool     wayland_frame_ready(LinuxShell *s);
+UI_LINUX_INTERNAL uint64_t wayland_window_act(LinuxShell *s, uint64_t act, uint32_t edges);
+UI_LINUX_INTERNAL uint64_t wayland_raise(LinuxShell *s, const char *token);
+UI_LINUX_INTERNAL void     wayland_drop_pump(LinuxShell *s);
 UI_LINUX_INTERNAL uint64_t wayland_set_visible(LinuxShell *s);
 UI_LINUX_INTERNAL uint64_t wayland_toggle_fullscreen(LinuxShell *s);
 UI_LINUX_INTERNAL void     wayland_set_title(LinuxShell *s);
@@ -291,6 +351,9 @@ UI_LINUX_INTERNAL void     pump_x11(LinuxShell *s);
 UI_LINUX_INTERNAL void     x11_wait(LinuxShell *s, int timeout);
 UI_LINUX_INTERNAL void     x11_set_visible(LinuxShell *s);
 UI_LINUX_INTERNAL uint64_t x11_set_window_level(LinuxShell *s, uint64_t level);
+UI_LINUX_INTERNAL uint64_t x11_window_act(LinuxShell *s, uint64_t act, uint32_t edges);
+UI_LINUX_INTERNAL uint64_t x11_raise(LinuxShell *s);
+UI_LINUX_INTERNAL void     x11_move(LinuxShell *s, float x, float y);
 UI_LINUX_INTERNAL uint64_t x11_toggle_fullscreen(LinuxShell *s);
 UI_LINUX_INTERNAL void     x11_set_title(LinuxShell *s);
 UI_LINUX_INTERNAL uint64_t fill_x11_display(LinuxShell *s, bool at_pointer, UiDisplayMetrics *out);

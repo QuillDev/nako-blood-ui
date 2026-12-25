@@ -70,7 +70,7 @@ typedef uint16_t blood_f16x2 __attribute__((vector_size(4)));
 // On ELF (Clang or GCC), emit SHT_LLVM_DEPENDENT_LIBRARIES (0x6fff4c04) records only when the
 // matching system headers were present above, so headless links never require desktop -dev libs.
 // Numeric `%0x6fff4c04` is portable across x86_64, aarch64, and 32-bit ARM gas.
-#if 0 // package.blood names the libraries, since Blood builds C without inline assembly.
+#if defined(__ELF__) && (defined(__clang__) || defined(__GNUC__))
 #  define UI_LINUX_DEP_LIB(lib) \
      __asm__(".section .deplibs,\"MS\",%0x6fff4c04,1\n.asciz \"" lib "\"\n.previous")
 #else
@@ -128,6 +128,9 @@ uint64_t blood_linux_window_display(uint64_t host, UiDisplayMetrics *out, uint64
 // QuadInst.flags, ImageInst.flags and StrokeInst.meta[2]: this bit puts the instance on the overlay layer.
 #define UI_FLAG_OVERLAY 4u
 #define UI_ATLAS_DIM    2048u
+#define UI_COLORS_DIM   1024u
+// The top two bits of GlyphInst.clip_ix, otherwise the backdrop polarity: this glyph is in the color sheet.
+#define UI_GLYPH_EMOJI  3u
 #define UI_NO_CLIP      0xFFFFFFFFu
 
 // Optional AT-SPI D-Bus accessibility bridge (a11y_linux.c -> shell_linux.c).
@@ -176,17 +179,20 @@ uint32_t       ui_text_shape_band(
 // The atlas rows written since the last call, [*y0, *y1); false when there are none.
 bool           ui_text_take_dirty(UiText *t, uint32_t *y0, uint32_t *y1);
 const uint8_t *ui_text_atlas(const UiText *t);
+// The same for the sheet of emoji, RGBA and UI_COLORS_DIM wide.
+bool           ui_text_take_colors(UiText *t, uint32_t *y0, uint32_t *y1);
+const uint8_t *ui_text_colors(const UiText *t);
 float          ui_text_measure(UiText *t, float scale, const uint8_t *text, uint64_t text_len, float size_pt, uint32_t weight, const uint8_t *family, uint64_t family_len);
 // out[0..4] = ascent, descent (positive), leading, cap height in points.
 bool           ui_text_font_metrics(UiText *t, float size_pt, uint32_t face, float out[4]);
 
 // The surface the renderer presents to: none (headless, an offscreen target), a Wayland
 // wl_surface, or an X11 window.
-typedef enum { UI_SURFACE_HEADLESS = 0, UI_SURFACE_WAYLAND = 1, UI_SURFACE_XCB = 2 } UiSurfaceKind;
+typedef enum { UI_SURFACE_HEADLESS = 0, UI_SURFACE_WAYLAND = 1, UI_SURFACE_XCB = 2, UI_SURFACE_ANDROID = 3 } UiSurfaceKind;
 typedef struct {
     UiSurfaceKind kind;
     void         *display;    // struct wl_display * or xcb_connection_t *
-    void         *wl_surface; // struct wl_surface *
+    void         *wl_surface; // struct wl_surface * or ANativeWindow *
     uint32_t      xcb_window;
 } UiSurface;
 
@@ -201,6 +207,8 @@ bool ui_gpu_post_next(UiGpu *g, UiLinuxPostPass fn, void *ctx);
 uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx);
 
 UiGpu   *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale);
+// Android: moves the renderer to another ANativeWindow of px_w by px_h pixels, or takes it off the screen when NULL.
+bool     ui_gpu_set_window(UiGpu *g, void *window, uint32_t px_w, uint32_t px_h);
 void     ui_gpu_resize(UiGpu *g, uint32_t width_pt, uint32_t height_pt, float scale);
 // Every slice is copied inside the call; answers the encode and submit time in microseconds.
 uint64_t ui_gpu_render(
@@ -224,6 +232,16 @@ uint64_t ui_gpu_render_scene(
     const ClipRect *clips, uint32_t clip_count,
     float sidebar_w_pt
 );
+// Marks the first 'count' TextRuns passed to the next ui_gpu_render_scene call as lowered
+// IconRuns: caller runs still shape first for MAX_GLYPHS priority, while the icon glyphs draw
+// before caller glyphs within each layer and draw band. Consumed even on early return.
+void     ui_gpu_set_icon_run_prefix(UiGpu *g, uint32_t count);
+// Has the next frame reach the window even when its picture is the same, as after an expose.
+void     ui_gpu_show_again(UiGpu *g);
+// Whether the last frame was the same picture and so was not presented.
+bool     ui_gpu_skipped(const UiGpu *g);
+// Whether the processor does the drawing.
+bool     ui_gpu_on_cpu(const UiGpu *g);
 bool     ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight);
 uint32_t ui_gpu_upload_image(UiGpu *g, uint32_t image, const uint8_t *rgba, uint64_t len, uint32_t w, uint32_t h);
 void     ui_gpu_release_image(UiGpu *g, uint32_t image);

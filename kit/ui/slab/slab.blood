@@ -331,6 +331,34 @@ pub enum Transition {
     Curve(ui.motion.Spring)
 }
 
+/// Where Tab stops at a control.
+@derive(Eq, Hash, Show, Copy)
+pub enum TabStop {
+    /// In the order it was drawn. A node that only takes input events isn't a stop.
+    Auto
+    /// In the order it was drawn, whatever it takes.
+    Stop
+    /// After everything else.
+    Last
+    /// Never, though it can still be given the keyboard.
+    Skip
+}
+
+/// How a control shows that the keyboard is on it.
+@derive(Eq, Hash, Show, Copy)
+pub enum FocusLook {
+    /// A blue ring against the edge.
+    Ring
+    /// The blue ring, with the hover fill.
+    RingFill
+    /// The blue ring, on a node that only takes input events.
+    Edge
+    /// A thin gray ring a little way out, for buttons.
+    Button
+    /// The hover fill alone, for rows in a list.
+    Fill
+}
+
 /// Visual, padding, clip, motion, and typography style of a declared node; `Decl.styles[0]` is `Style.plain()`.
 @derive(Eq, Hash, Copy)
 pub struct Style {
@@ -408,6 +436,8 @@ pub struct Style {
     snap_children: bool = false
     /// Draw keyboard focus around this shape instead of the larger action box.
     focus_for: ui.Id = ui.NO_KEY
+    focus_look: ui.FocusLook = ui.FocusLook.Ring
+    tab_stop: ui.TabStop = ui.TabStop.Auto
     enter_dy: f32 = 0.0
     vibrancy: bool = false
     /// Clips descendants, local group marks, canvas strokes, and attached triangles to the

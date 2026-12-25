@@ -55,6 +55,8 @@ pub enum SurfaceMode {
         start_hidden: bool = false
         unified_toolbar: bool = false
         tabbed: bool = false
+        /// Whether the system draws a titlebar and borders. Without them the app draws its own.
+        frame: bool = true
         min_w_pt: f32 = 0.0
         min_h_pt: f32 = 0.0
     }
@@ -131,6 +133,8 @@ pub const WINDOW_LIGHT: u64 = 16384u64
 /// FFI bitmask flag in `WindowHost.open` (`UI_WINDOW_TABBED`): routes `Cmd+W` to the app and
 /// moves the macOS `Window -> Close` menu item to `Close Window` (`Cmd+Shift+W`) while key.
 pub const WINDOW_TABBED: u64 = 32768u64
+/// FFI bitmask flag in `WindowHost.open` (`UI_WINDOW_FRAMELESS`): asks the system for no titlebar or borders.
+pub const WINDOW_FRAMELESS: u64 = 65536u64
 /// Maximum simultaneous native windows (`UI_MAX_WINDOWS` in `ui_host_abi.h`).
 pub const MAX_WINDOWS: u64 = 16u64
 /// Flag bit in `WindowHost.present_frame` (`UI_PRESENT_OFFSCREEN`) to render into the offscreen
@@ -277,11 +281,12 @@ impl std.Default for ui.SurfaceMode {
 @budget(max_heap_allocs: 0)
 pub fn SurfaceMode.open_bits(m: ui.SurfaceMode) -> u64 {
     match m {
-        ui.SurfaceMode.Standard { start_hidden, unified_toolbar, tabbed, .. } => {
+        ui.SurfaceMode.Standard { start_hidden, unified_toolbar, tabbed, frame, .. } => {
             WINDOW_KIND_STANDARD
                 | (if start_hidden { ui.WINDOW_START_HIDDEN } else { 0u64 })
                 | (if unified_toolbar { ui.WINDOW_UNIFIED_TOOLBAR } else { 0u64 })
                 | (if tabbed { ui.WINDOW_TABBED } else { 0u64 })
+                | (if frame { 0u64 } else { ui.WINDOW_FRAMELESS })
         }
         ui.SurfaceMode.FloatingPanel { start_hidden, focus, ignores_mouse, .. } => {
             let focus_bit: u64 = match focus {
@@ -428,6 +433,11 @@ pub extern service WindowHost {
     /// are interactive non-blocking overlay hits. Rejects `blocking_len > rects.len`.
     fn set_overlay_hits(host: u64, rects: [ui.engine.ClipRect], blocking_len: u64) -> u64 = "blood_ui_set_overlay_hits"
     fn toggle_fullscreen(host: u64) -> u64 = "blood_ui_toggle_fullscreen"
+    /// Minimizes (`1`), maximizes or restores (`2`), moves (`3`) or resizes (`4`) the window. The last two follow the pointer from the press that is down.
+    fn window_act(host: u64, act: u64, edges: u64) -> u64 = "blood_ui_window_act"
+    fn window_state(host: u64) -> u64 = "blood_ui_window_state"
+    /// Asks the desktop to bring the window forward. `token` comes from the click that asked, or is empty.
+    fn raise(host: u64, token: [u8]) -> u64 = "blood_ui_raise"
     fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event"
     fn poll(host: u64, wait_ms: u64, mut ev: [ui.engine.HostEvent]) -> u64 = "blood_ui_poll"
     fn poll_live(
@@ -463,6 +473,12 @@ pub extern service WindowHost {
     fn field_offsets(host: u64, text: [u8], size_pt: f32, face: u64, bytes: [u64], mut out: [f32]) -> u64 = "blood_ui_field_offsets"
     fn clipboard_read(host: u64, mut out: [u8]) -> u64 = "blood_ui_clipboard_read"
     fn clipboard_write(host: u64, text: [u8]) -> u64 = "blood_ui_clipboard_write"
+    /// Fills `out` with where files dragged from another app last were, in points. Returns `1` while they are over the window.
+    fn drop_point(host: u64, mut out: [f32]) -> u64 = "blood_ui_drop_point"
+    /// Fills `out` with how much a trackpad pinch has grown since the last call, and where the pointer is. Returns `1` when there was one.
+    fn pinch(host: u64, mut out: [f32]) -> u64 = "blood_ui_pinch"
+    /// The size of the `text/uri-list` a drop left, or `0` before all of it is here. With room in `out`, hands it over.
+    fn drop_read(host: u64, mut out: [u8]) -> u64 = "blood_ui_drop_read"
     fn measure_text(host: u64, text: [u8], size_pt: f32, weight: u64, family: [u8]) -> f32 = "blood_ui_measure_text"
     /// Fills `out` with `ui.FONT_METRICS_LEN` points (ascent, descent, leading, cap height) of
     /// slot `face` at `size_pt`; returns how many it wrote, zero when the host has no metrics.
@@ -519,7 +535,6 @@ pub extern service MacUnsafeHost {
 }
 
 /// Queries the linked platform host's capability bitmask without opening a window.
-@budget(max_heap_allocs: 0)
 pub fn host_capabilities() -> ui.Capabilities needs { ui.WindowHost } {
     ui.Capabilities.from_bits(ui.WindowHost.capabilities())
 }

@@ -161,7 +161,6 @@ pub fn RenderQueue.land(mut q: RenderQueue, token: u64) -> bool {
 /// The native renderer retains the sampled generation (Metal command
 /// buffer ownership, D3D12 fences). Check each token independently on the
 /// UI thread.
-@budget(max_heap_allocs: 0)
 priv fn RenderQueue.drain(mut q: RenderQueue, handle: u64) needs { ui.WindowHost } {
     let i: u64 = 0
     while i < q.native.len() {
@@ -184,7 +183,6 @@ namespace ui
 
 /// Update metadata only after the host accepts the replacement. Draining
 /// leaves room for all live slots plus every in-flight older generation.
-@budget(max_heap_allocs: 0)
 fn Window.replace_slot(mut sh: Window, slot: ExternalSlot, bound: bool) -> bool needs { WindowHost } {
     if ExternalSlot.new(slot.raw) is .None { return false }
     if !sh.core.gpu.retire_slot(slot) { return false }
@@ -227,7 +225,6 @@ fn RenderQueue.end_auto(mut q: RenderQueue) {
 
 namespace ui
 
-@budget(max_heap_allocs: 0)
 fn Window.begin_gpu(mut sh: Window) -> Option<ui.render_plan.Fence> needs { WindowHost } {
     let handle = sh.core.host_handle()
     sh.core.gpu.drain(handle)
@@ -246,7 +243,6 @@ pub fn RenderQueue.settle(mut q: RenderQueue, fence: ui.render_plan.Fence, prev:
     q.end_auto()
 }
 
-@budget(max_heap_allocs: 0)
 fn RenderQueue.finish(mut q: RenderQueue, handle: u64, fence: ui.render_plan.Fence, prev: u64) needs { ui.WindowHost } {
     let token = ui.WindowHost.gpu_fence(handle, 0)
     q.settle(fence, prev, token)

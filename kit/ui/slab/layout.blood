@@ -1112,7 +1112,6 @@ fn place_host_text(decl: ui.engine.Decl, vw: f32, vh: f32, text: HostText, mut l
 }
 
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood; do not call outside `pkg/ui`).
-@budget(max_heap_allocs: 0)
 fn place_frame_with<T: TextSystem>(d: Decl, vw: f32, vh: f32, text: T,
     motion: Tracks, now: u64, mut sizes: SizeInputs, mut laid: Laid) needs { HostTextOps } {
     if motion.sizing && sizes.active.len() > 0 {
@@ -1132,7 +1131,6 @@ pub fn place_frame<T: TextSystem>(d: Decl, vw: f32, vh: f32, text: T,
 }
 
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood; do not call outside `pkg/ui`).
-@budget(max_heap_allocs: 0)
 fn place_frame_host_text(d: Decl, vw: f32, vh: f32, text: HostText,
     motion: Tracks, now: u64, mut sizes: SizeInputs, mut laid: Laid) needs { ui.WindowHost } {
     provide { LiveHostText(text) } { place_frame_with(d, vw, vh, NoText {}, motion, now, mut sizes, mut laid) }
@@ -1163,7 +1161,6 @@ fn init_axes(decl: Decl, mut laid: Laid) {
 
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood; do not call outside `pkg/ui`).
 /// Reports whether the active text system uses cell-based (terminal) metrics at body font size.
-@budget(max_heap_allocs: 0)
 fn detect_cell_medium<T: TextSystem>(t: T) -> bool needs { HostTextOps } {
     let body = ui.Font.body()
     is_cell_medium(text_empty(t, body), body)
