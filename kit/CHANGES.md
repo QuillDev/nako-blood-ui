@@ -30,3 +30,4 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - `Runner.focused` says whether a window has the keyboard without asking the desktop about its display (`app/runner.blood`).
 - `ui/gpu/abi.blood` exposes `text_run_is_wrapped` for hosts using the 0.0.22 text interface. `ui/a11y.blood` exposes the label bytes to consumers on 0.0.23.
 - Functions that call the window or text host no longer impose a zero-allocation budget on the host. The Windows implementation allocates while measuring text. Pure layout and rendering functions keep their budgets.
+- `Runner.next` tells `update` which window a message came from, so windows can keep state of their own (`app/runner.blood`).
