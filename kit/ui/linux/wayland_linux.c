@@ -818,6 +818,8 @@ static void reg_global(void *d, struct wl_registry *reg, uint32_t name, const ch
         uint32_t bind_ver = ver < 4u ? ver : 4u;
         s->wl_comp = wl_registry_bind(reg, name, &wl_compositor_interface, bind_ver);
         if (s->wl_comp) s->wl_comp_ver = bind_ver;
+    } else if (strcmp(iface, wl_shm_interface.name) == 0 && !s->wl_shm) {
+        s->wl_shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
     } else if (strcmp(iface, xdg_wm_base_interface.name) == 0 && !s->xdg_base) {
         s->xdg_base = wl_registry_bind(reg, name, &xdg_wm_base_interface, ver < 2u ? ver : 2u);
         if (s->xdg_base) xdg_wm_base_add_listener(s->xdg_base, &wm_l, s);
@@ -912,6 +914,7 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
     if (s->gestures) { zwp_pointer_gestures_v1_destroy(s->gestures); s->gestures = NULL; }
     if (s->deco_mgr) { zxdg_decoration_manager_v1_destroy(s->deco_mgr); s->deco_mgr = NULL; }
     if (s->xdg_base) { xdg_wm_base_destroy(s->xdg_base); s->xdg_base = NULL; }
+    if (s->wl_shm) { wl_shm_destroy(s->wl_shm); s->wl_shm = NULL; }
     if (s->wl_comp) { wl_compositor_destroy(s->wl_comp); s->wl_comp = NULL; }
     s->wl_comp_ver = 0u;
     s->wl_buffer_scale = 0;
@@ -990,7 +993,7 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
     float es = effective_scale(s);
     uint32_t gw = s->w_pt, gh = s->h_pt;
     ui_linux_wayland_gpu_dims(s, es, &gw, &gh, &es);
-    UiSurface sd = { .kind = UI_SURFACE_WAYLAND, .display = s->wl_dpy, .wl_surface = s->wl_surf };
+    UiSurface sd = { .kind = UI_SURFACE_WAYLAND, .display = s->wl_dpy, .wl_surface = s->wl_surf, .shm = s->wl_shm };
     s->gpu = ui_gpu_create(&sd, gw, gh, es);
     if (!s->gpu) goto fail;
     s->kind = UI_SURFACE_WAYLAND;

@@ -62,8 +62,8 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 - `ui`: the components: buttons, segments, navs, fields, dropdown, searchable list, data grid, line charts, detail card, dialog, drawer, sidebar, tooltip, scrolling, rows and columns. Each can draw itself while it loads.
 - `web`: the browser host: keys, clipboard, touch, links and downloads
 - `desktop`: what a native window supplies
-- `gallery`: every component with made-up data, shared by `gallery-web`, `gallery-native` and the older Linux `gallery-desktop`
-- `renderer`: [nako-renderer](https://github.com/QuillDev/nako-renderer), the window, input and drawing backend for `gallery-native`
+- `gallery`: every component with made-up data, shared by `gallery-web`, `gallery-native` and the kit runner in `gallery-desktop`
+- `renderer`: [nako-renderer](https://github.com/QuillDev/nako-renderer), the native renderer for both desktop examples
 - `example`: a small browser app that splits a bill
 - `kit`: a copy of Blood's UI kit, changed as listed in `kit/CHANGES.md`
 
@@ -72,15 +72,17 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 | Target | State |
 |---|---|
 | Browser (Wasm) | Used by a real app, tested in Chrome only |
-| macOS | Native gallery tested on Apple silicon with Metal |
-| Linux | Native gallery tested on X11 with software Vulkan (Mesa lavapipe) |
+| macOS | Kit runner and native gallery tested on Apple silicon with Metal |
+| Linux | Kit runner tested on X11 and Wayland with software Vulkan (Mesa lavapipe) |
 | Windows | Win32 gallery tested under Wine with lavapipe, not on a Windows machine |
 | Android | The native window is in `kit/ui/android`. The app provides its platform bridge. |
 | iOS | Not tested. |
 
 ## Use it
 
-For native apps, pin this repository as a submodule and include `nako-ui/kit/*` and `nako-ui/ui` in `workspace.blood`. On Windows also include `nako-renderer/host` and its dependencies from [the Windows host](https://github.com/QuillDev/nako-renderer), not its example kit. Native host calls need workspace access to `std.Unsafe`.
+For native apps, pin this repository as a submodule and run `git submodule update --init --recursive`. Include `nako-ui/kit/*` and `nako-ui/ui` in `workspace.blood`. For desktop `ui.app.Runner` windows also include `linux-host`, `mac-host` and `renderer/{host,paint,presenter,recovery,vulkan,metal,metal_frame}` from this checkout. List each renderer directory separately, as in [the workspace](workspace.blood). Give the app dependencies on `linux_host`, `mac_host` and `host` with `allow_ffi: true`. Native host calls need workspace access to `std.Unsafe`.
+
+The kit keeps its window and input APIs. Each window submits its marks, images and shaped text together. Linux uses HarfBuzz and FreeType with Vulkan on X11 or Wayland, macOS uses CoreText with Metal, and Windows uses the renderer’s Win32 host. The Mac host draws emoji and file icons as shaded masks and accepts external pixel uploads, not raw texture handles. Use headless windows for pixel readback. Android still builds its own wgpu host.
 
 `nako.ui` includes retained controls for `ui.View` alongside `Paper`: actions, icon buttons, menu items, popups, sliders, scroll bars, title bars and resize grips. `file_paths` reads a dropped file list. See `gallery/controls.blood` for the same controls in a browser and a native window.
 
@@ -142,7 +144,7 @@ scripts/build-web.sh example build/web/example
 python3 -m http.server --bind 127.0.0.1 --directory build/web 8000
 ```
 
-The font in `web/page` is Inter with fixed-width figures, under the SIL Open Font License beside it. The older Linux desktop gallery needs clang, wgpu-native, HarfBuzz, FreeType, Fontconfig, Wayland, XCB, xkbcommon and D-Bus:
+The font in `web/page` is Inter with fixed-width figures, under the SIL Open Font License beside it. To exercise the kit runner, build `gallery-desktop`. On macOS it uses AppKit. Linux needs clang, HarfBuzz, FreeType, Fontconfig, Wayland, XCB, xkbcommon and D-Bus. Install a Vulkan driver for GPU presentation. Without Vulkan it copies CPU frames to the window:
 
 ```sh
 blood build gallery.desktop.main -o build/gallery-desktop

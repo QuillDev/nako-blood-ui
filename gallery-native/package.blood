@@ -4,6 +4,7 @@ Package {
     entry: "gallery.native.main"
     ffi: Ffi {}
     deps: [
+        Dep { name: "linux_host", allow_ffi: true }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "nako.ui", allow_ffi: true }
         Dep { name: "gallery", allow_ffi: true }

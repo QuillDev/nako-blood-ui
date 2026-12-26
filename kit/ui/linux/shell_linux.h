@@ -139,6 +139,7 @@ typedef struct LinuxShell {
     struct wl_display    *wl_dpy;
     struct wl_registry   *wl_reg;
     struct wl_compositor *wl_comp;
+    struct wl_shm        *wl_shm;
     uint32_t              wl_comp_ver;
     int32_t               wl_buffer_scale;
     struct xdg_wm_base   *xdg_base;

@@ -194,10 +194,11 @@ typedef struct {
     void         *display;    // struct wl_display * or xcb_connection_t *
     void         *wl_surface; // struct wl_surface * or ANativeWindow *
     uint32_t      xcb_window;
+    uint8_t       xcb_depth;
+    void         *shm; // Wayland CPU presentation
 } UiSurface;
 
-// GPU (wgpu_linux.c, for shell_linux.c): instanced quads, glyphs, strokes and images through the
-// WGSL port of mac/shaders.metal.inc, into a Vulkan swapchain or an offscreen target.
+// Desktop uses native_linux.c. Android builds wgpu_linux.c directly.
 typedef struct UiGpu UiGpu;
 // Borrowed for this call only, on the presenting thread. Encode additional
 // commands here; the UI host owns submission and the target. Headless only. A hooked draw clears to transparent black.

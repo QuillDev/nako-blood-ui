@@ -1,0 +1,90 @@
+/// One presenter per kit window. The shell serializes calls and releases the
+/// presenter before destroying the native surface. No frame borrows outlive show.
+namespace linux_host
+
+linear struct Window {
+    target: vulkan.Target
+    display: presenter.Presenter
+    offscreen: presenter.Resources
+    surface: paint.Surface
+}
+
+@target(os: "linux")
+@export("nako_linux_open")
+pub fn open(kind: u32, connection: u64, window: u64) -> u64 {
+    let target: vulkan.Target = match kind {
+        0 => .Offscreen
+        1 => .Wayland { display: connection, surface: window }
+        2 => .Xcb { connection, window: window.to_u32() }
+        _ => return 0
+    }
+    provide { std.Unsafe } {
+        let box = std.hot.try_box_new<Window>(Window { target, display: presenter.Presenter.new(), offscreen: presenter.Resources.new(), surface: paint.Surface.new() })
+        match box {
+            .Ok(at) => at
+            .Err(win) => {
+                let Window { display, .. } = win
+                provide { vulkan.Driver } { presenter.Presenter.close(move display) }
+                0
+            }
+        }
+    }
+}
+
+@target(os: "linux")
+@export("nako_linux_close")
+pub fn close(handle: u64) {
+    provide { std.Unsafe } { provide { vulkan.Driver } {
+        let Window { display, .. } = std.hot.box_into_inner<Window>(handle)
+        presenter.Presenter.close(move display)
+    } }
+}
+
+@target(os: "linux")
+@export("nako_linux_image")
+pub fn upload(handle: u64, slot: u64, pixels: [u8], width: u64, height: u64) -> u32 {
+    provide { std.Unsafe } {
+        let win = std.hot.box_take<Window>(handle)
+        defer std.hot.box_put<Window>(handle, move win)
+        let off = win.target is .Offscreen
+        if pixels.is_empty() {
+            let _ = if off { win.offscreen.forget(slot) } else { win.display.forget(slot) }
+            return 1
+        }
+        let picture = paint.Bitmap { w: width, h: height, px: pixels.to_vec() }
+        let ok = if off { win.offscreen.upload(slot, move picture) } else { win.display.upload(slot, move picture) }
+        if ok { 1 } else { 0 }
+    }
+}
+
+@target(os: "linux")
+@export("nako_linux_show")
+pub fn show(handle: u64, w: u32, h: u32, scale: f32, side: f32,
+    quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], images: [ui.engine.ImageInst], strokes: [ui.engine.StrokeInst],
+    clips: [ui.engine.ClipRect], glyphs: [vulkan.GlyphInst], keys: [u32], atlas: [u8], mut pixels: [u32]) -> u32 {
+    let frame = host.kit_frame(w, h, scale, side, quads, tris, images, strokes, clips, glyphs, keys) ?? return 0
+    let width = std.f32.round(w.to_f32() * scale).to_u32()
+    let height = std.f32.round(h.to_f32() * scale).to_u32()
+    provide { std.Unsafe } { provide { vulkan.Driver } {
+        let win = std.hot.box_take<Window>(handle)
+        defer std.hot.box_put<Window>(handle, move win)
+        let off = win.target is .Offscreen
+        if !atlas.is_empty() {
+            let mask: Vec<u8> = []
+            mask.push_bytes(atlas)
+            let ok = if off { win.offscreen.atlas(move mask) } else { win.display.atlas(move mask) }
+            if !ok { return 0 }
+        }
+        if off {
+            if !win.offscreen.draw(frame, mut win.surface, width, height) { return 0 }
+        } else {
+            let result = win.display.present(win.target, frame, width, height, std.perf.now_ns())
+            if result is .Some(.Vulkan) { return 1 }
+            if !(result is .Some(.Cpu)) { return 0 }
+        }
+        let source = if off { win.surface.pixels() } else { win.display.pixels() }
+        if source.len() != pixels.len() { return 0 }
+        for i in 0..source.len() { pixels[i] = source[i] }
+        2
+    } }
+}

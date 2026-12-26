@@ -1,4 +1,4 @@
-/// The Linux host links here. Windows apps link the separate Blood host.
+/// Linux window and text bindings. Desktop apps link the matching renderer host too.
 Package {
     name: "ui"
     caps: []
@@ -17,7 +17,7 @@ Package {
         // when their headers exist via `__has_include`. `optional=<lib>` allowlists `.deplibs`
         // entries without forcing `-l<lib>` on headless builds where the headers/libs are absent.
         linux: Link {
-            c_sources: ["linux/shell_linux.c", "linux/wgpu_linux.c", "linux/text_linux.c", "linux/a11y_linux.c", "linux/protocols_linux.c"]
+            c_sources: ["linux/shell_linux.c", "linux/native_linux.c", "linux/text_linux.c", "linux/a11y_linux.c", "linux/protocols_linux.c"]
             include_dirs: ["linux", "linux/third_party", "mac"]
             c_flags: ["-std=c23", "-I/usr/include/freetype2", "-I/usr/include/harfbuzz", "-I/usr/local/include"]
             libs: [
@@ -26,7 +26,6 @@ Package {
                 "optional=xkbcommon",
                 "optional=xcb",
                 "optional=xcb-randr",
-                "optional=wgpu_native",
                 "optional=harfbuzz",
                 "optional=fontconfig",
                 "optional=freetype",

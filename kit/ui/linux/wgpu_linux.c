@@ -3,7 +3,9 @@
 // shaders.wgsl.inc, in unified banded layer order (base then overlay; within each ascending draw
 // band: quads, tris, images, strokes, glyphs), into a Vulkan swapchain or,
 // offscreen target it can write out as a PNG. Built against wgpu-native v29 (webgpu.h + wgpu.h).
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include "ui_linux.h"
 #include "../ui_ime.h"
 
@@ -20,11 +22,12 @@
 #  define UI_LINUX_MEASURE_DIRECT_HB 0
 #endif
 
-#if UI_LINUX_HAS_WGPU && UI_LINUX_MEASURE_DIRECT_HB
+#if (UI_LINUX_HAS_WGPU || defined(UI_NATIVE)) && UI_LINUX_MEASURE_DIRECT_HB
 static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *spec, uint64_t spec_len, uint32_t weight, bool registered);
 static void ui_measure_forget_text(const UiText *t);
 #endif
 
+#ifndef UI_NATIVE
 #if UI_LINUX_HAS_WGPU
 UI_LINUX_DEP_LIB("wgpu_native");
 #include <math.h>
@@ -1362,6 +1365,10 @@ uint64_t ui_gpu_render_scene(
     return present_elapsed_us(presented, t0, t1);
 }
 
+#endif // wgpu only
+#endif // !UI_NATIVE
+
+#if UI_LINUX_HAS_WGPU || defined(UI_NATIVE)
 // PNG writing without a PNG library: rows filtered Sub (1), wrapped in single-block fixed-Huffman
 // deflate (falling back to stored blocks when incompressible), so the bytes need no external zlib.
 static uint32_t crc32_of(uint32_t crc, const uint8_t *p, size_t n) {
@@ -1569,6 +1576,9 @@ static bool write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_
     return ok;
 }
 
+#endif
+#ifndef UI_NATIVE
+#if UI_LINUX_HAS_WGPU
 UiText *ui_gpu_text(UiGpu *g) {
     return g ? g->text : NULL;
 }
@@ -1856,6 +1866,8 @@ void ui_gpu_destroy(UiGpu *g) {
 }
 #endif
 
+#endif // !UI_NATIVE
+
 #if UI_LINUX_HAS_TEXT
 #include <math.h>
 #include <string.h>
@@ -2115,7 +2127,7 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff, 
     return slot;
 }
 
-#if UI_LINUX_HAS_WGPU
+#if UI_LINUX_HAS_WGPU || defined(UI_NATIVE)
 static void ui_measure_clear_widths_for_locked(const UiText *t) {
     for (uint32_t i = 0; i < MEASURE_WIDTH_CAP; i++) {
         if (g_measure.widths[i].used && g_measure.widths[i].owner == t) {

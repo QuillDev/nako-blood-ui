@@ -4,6 +4,8 @@ Package {
     entry: "gallery.desktop.main"
     ffi: Ffi {}
     deps: [
+        Dep { name: "linux_host", allow_ffi: true }
+        Dep { name: "mac_host", allow_ffi: true }
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }
         Dep { name: "nako.ui", allow_ffi: true }
