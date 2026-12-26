@@ -1,4 +1,4 @@
-// Finds emoji in a run and shapes them with the system's color font. text_linux.c draws and wgpu_linux.c
+// Finds emoji in a run and shapes them with the system's color font. text_linux.c draws and measure_linux.h
 // measures with these same rules, so a run is as wide as its box.
 #pragma once
 #include <stdbool.h>

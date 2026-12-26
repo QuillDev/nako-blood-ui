@@ -1,7 +1,5 @@
 /// Unified cross-platform native window host ABI (`ui.WindowHost`), capability flags
-/// (`ui.Capabilities`), window creation flags/levels, and IME cursor layout shared across
-/// `pkg/ui/mac/{shell_mac,metal_mac,a11y_mac}.m` on macOS, `pkg/ui/linux/{shell_linux,wgpu_linux,text_linux}.c`
-/// on Linux, and `pkg/ui/win/{shell_win,d3d12_win,text_win,uia_win}.c` on Windows via `blood_ui_*`.
+/// (`ui.Capabilities`), window creation flags/levels, and IME cursor layout shared across native hosts via `blood_ui_*`.
 namespace ui
 
 /// `ui.engine.EV_QUIT` `mods` bit set for app-level termination (`UI_QUIT_APP` in `ui_host_abi.h`).

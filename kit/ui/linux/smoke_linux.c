@@ -1,5 +1,5 @@
 // A headless end-to-end judge of the Linux host (pkg/ui/linux/smoke_linux.c), linked against
-// shell_linux.c, wgpu_linux.c and text_linux.c and run by pkg/ui/linux_shell_tests.blood:
+// shell_linux.c, native_linux.c and text_linux.c and run by pkg/ui/linux_shell_tests.blood:
 //   smoke_linux --headless-render out.png --frames 180
 // The port of mac/smoke_mac.m: it drives every blood_linux_* entry the way Window does (the
 // generic input script through blood_linux_poll, a registered family and a font file, an uploaded,

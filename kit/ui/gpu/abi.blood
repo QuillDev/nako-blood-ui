@@ -444,8 +444,7 @@ namespace ui.engine
 /// Sentinel clip-buffer index (`0xFFFFFFFF`) leaving a glyph, stroke or triangle unclipped.
 pub const NO_CLIP: u32 = 0xFFFFFFFFu32
 
-/// Slots in the GPU clip buffer (`MAX_CLIPS` in `metal_mac.m`, `wgpu_linux.c` and
-/// `d3d12_win.c`, and `UI_CLIP_CAP` in `ui_clips.h`). The frame's `FrameBuffers.clips` fill
+/// Slots in the GPU clip buffer (`UI_CLIP_CAP` in `ui_clips.h`). The frame's `FrameBuffers.clips` fill
 /// slots `0..clips.len()`; the host appends the clips it shapes text and icons with after them, so
 /// neither overwrites the other. A frame with more distinct clips than this uploads the first
 /// `MAX_CLIPS`; the hosts drop (never draw unclipped) any instance naming a slot past them.
