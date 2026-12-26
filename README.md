@@ -1,10 +1,10 @@
-# Nako Blood UI
+# Nako UI
 
 Components for Blood apps, black and white, drawn by the app itself. The same component code runs in a browser and in a native window.
 
-[![The gallery in light and dark mode, with the accent color changing](docs/gifs/gallery.gif)](https://quilldev.github.io/nako-blood-ui/gallery/)
+[![The gallery in light and dark mode, with the accent color changing](docs/gifs/gallery.gif)](https://quilldev.github.io/nako-ui/gallery/)
 
-[Open the gallery](https://quilldev.github.io/nako-blood-ui/gallery/) · [Open the example app](https://quilldev.github.io/nako-blood-ui/example/)
+[Open the gallery](https://quilldev.github.io/nako-ui/gallery/) · [Open the example app](https://quilldev.github.io/nako-ui/example/)
 
 <details>
 <summary>See each component</summary>
@@ -72,13 +72,13 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 |---|---|
 | Browser (Wasm) | Used by a real app, tested in Chrome only |
 | Linux window | The gallery runs on X11. Pictures show only their letters, loading bars don't shimmer, and the clipboard, links and downloads aren't connected |
-| Windows | Use the separate `blood-ui-windows` host. |
+| Windows | Use the separate `nako-renderer` host. |
 | Android | The native window is in `kit/ui/android`. The app provides its platform bridge. |
 | macOS, iOS | Not tested. |
 
 ## Use it
 
-For native apps, pin this repository as a submodule and include `nako-blood-ui/kit/*` and `nako-blood-ui/ui` in `workspace.blood`. On Windows also include `blood-ui-windows/host` from [the Windows host](https://github.com/QuillDev/blood-ui-windows), not its example kit. Native host calls need workspace access to `std.Unsafe`.
+For native apps, pin this repository as a submodule and include `nako-ui/kit/*` and `nako-ui/ui` in `workspace.blood`. On Windows also include `nako-renderer/host` and its dependencies from [the Windows host](https://github.com/QuillDev/nako-renderer), not its example kit. Native host calls need workspace access to `std.Unsafe`.
 
 `nako.ui` includes retained controls for `ui.View` alongside `Paper`: actions, icon buttons, menu items, popups, sliders, scroll bars, title bars and resize grips. `file_paths` reads a dropped file list. See `gallery/controls.blood` for the same controls in a browser and a native window.
 
@@ -86,10 +86,10 @@ Built with Blood 0.0.23. For a browser app, put this in `package.blood` with a f
 
 ```blood
 deps: [
-    Dep { name: "nako.ui", source: .Git { url: "https://github.com/QuillDev/nako-blood-ui.git", rev: "COMMIT", path: "ui" }, allow_ffi: true }
-    Dep { name: "nako.web", source: .Git { url: "https://github.com/QuillDev/nako-blood-ui.git", rev: "COMMIT", path: "web" } }
-    Dep { name: "ui", source: .Git { url: "https://github.com/QuillDev/nako-blood-ui.git", rev: "COMMIT", path: "kit/ui" }, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
-    Dep { name: "ui.web", source: .Git { url: "https://github.com/QuillDev/nako-blood-ui.git", rev: "COMMIT", path: "kit/web" }, allow_ffi: true }
+    Dep { name: "nako.ui", source: .Git { url: "https://github.com/QuillDev/nako-ui.git", rev: "COMMIT", path: "ui" }, allow_ffi: true }
+    Dep { name: "nako.web", source: .Git { url: "https://github.com/QuillDev/nako-ui.git", rev: "COMMIT", path: "web" } }
+    Dep { name: "ui", source: .Git { url: "https://github.com/QuillDev/nako-ui.git", rev: "COMMIT", path: "kit/ui" }, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    Dep { name: "ui.web", source: .Git { url: "https://github.com/QuillDev/nako-ui.git", rev: "COMMIT", path: "kit/web" }, allow_ffi: true }
 ]
 ```
 
