@@ -4,6 +4,9 @@
 #include <stdint.h>
 struct ANativeWindow;
 
+// Call before the app starts, with the library that links `android_host`.
+bool ui_android_renderer(void *library);
+
 // From the activity. `scale` is pixels a point. A NULL window waits until the app has let the last one go.
 void ui_android_window(struct ANativeWindow *win, uint32_t w, uint32_t h, float scale);
 void ui_android_event(uint32_t kind, uint32_t mods, int32_t a, int32_t b);

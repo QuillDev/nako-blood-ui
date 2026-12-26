@@ -1,0 +1,52 @@
+/// One renderer for the app's window. The shell calls it from the app's thread
+/// and keeps the ANativeWindow alive until `window` replaces it or `close`.
+/// Blood exports only from the package being built, so the app exports these as
+/// `nako_android_open`, `_close`, `_window`, `_image` and `_show`.
+namespace android_host
+
+linear struct Window {
+    at: u64
+    output: android_vulkan.Renderer
+}
+
+pub fn open(at: u64) -> u64 needs { std.Unsafe, vulkan.Driver } {
+    match std.hot.try_box_new<Window>(Window { at, output: android_vulkan.Renderer.new() }) {
+        .Ok(handle) => handle
+        .Err(win) => {
+            let Window { output, .. } = win
+            android_vulkan.Renderer.close(move output)
+            0
+        }
+    }
+}
+
+pub fn close(handle: u64) needs { std.Unsafe, vulkan.Driver } {
+    let Window { output, .. } = std.hot.box_into_inner<Window>(handle)
+    android_vulkan.Renderer.close(move output)
+}
+
+/// Moves to another window, or off the screen when 0.
+pub fn window(handle: u64, at: u64) needs { std.Unsafe, vulkan.Driver } {
+    let win = std.hot.box_take<Window>(handle)
+    defer std.hot.box_put<Window>(handle, move win)
+    if win.at != at { win.output.detach() }
+    win.at = at
+}
+
+/// No pixels forgets the picture.
+pub fn image(handle: u64, slot: u64, pixels: [u8], width: u64, height: u64) -> bool needs { std.Unsafe } {
+    let win = std.hot.box_take<Window>(handle)
+    defer std.hot.box_put<Window>(handle, move win)
+    if pixels.is_empty() { win.output.forget(slot) } else { win.output.upload(slot, paint.Bitmap { w: width, h: height, px: pixels.to_vec() }) }
+}
+
+/// Posts the frame with Vulkan, or from the CPU without a working driver.
+pub fn show(handle: u64, w: u32, h: u32, scale: f32, side: f32,
+    quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], images: [ui.engine.ImageInst], strokes: [ui.engine.StrokeInst],
+    clips: [ui.engine.ClipRect], glyphs: [vulkan.GlyphInst], keys: [u32], atlas: [u8]) -> bool needs { std.Unsafe, vulkan.Driver, android.Ndk } {
+    let win = std.hot.box_take<Window>(handle)
+    defer std.hot.box_put<Window>(handle, move win)
+    if !atlas.is_empty() && !win.output.atlas(atlas.to_vec()) { return false }
+    let frame = host.kit_frame(w, h, scale, side, quads, tris, images, strokes, clips, glyphs, keys) ?? return false
+    win.output.present_frame(win.at, frame).is_some()
+}

@@ -198,7 +198,6 @@ typedef struct {
     void         *shm; // Wayland CPU presentation
 } UiSurface;
 
-// Desktop uses native_linux.c. Android builds wgpu_linux.c directly.
 typedef struct UiGpu UiGpu;
 // Borrowed for this call only, on the presenting thread. Encode additional
 // commands here; the UI host owns submission and the target. Headless only. A hooked draw clears to transparent black.
@@ -208,8 +207,8 @@ bool ui_gpu_post_next(UiGpu *g, UiLinuxPostPass fn, void *ctx);
 uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx);
 
 UiGpu   *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale);
-// Android: moves the renderer to another ANativeWindow of px_w by px_h pixels, or takes it off the screen when NULL.
-bool     ui_gpu_set_window(UiGpu *g, void *window, uint32_t px_w, uint32_t px_h);
+// Android: moves the renderer to another ANativeWindow, or takes it off the screen when NULL.
+void     ui_gpu_set_window(UiGpu *g, void *window);
 void     ui_gpu_resize(UiGpu *g, uint32_t width_pt, uint32_t height_pt, float scale);
 // Every slice is copied inside the call; answers the encode and submit time in microseconds.
 uint64_t ui_gpu_render(

@@ -75,14 +75,14 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 | macOS | Kit runner and native gallery tested on Apple silicon with Metal |
 | Linux | Kit runner tested on X11 and Wayland with software Vulkan (Mesa lavapipe) |
 | Windows | Win32 gallery tested under Wine with lavapipe, not on a Windows machine |
-| Android | The native window is in `kit/ui/android`. The app provides its platform bridge. |
+| Android | Kit runner tested in the emulator with software Vulkan. The window is in `kit/ui/android`. The app provides its platform bridge. |
 | iOS | Not tested. |
 
 ## Use it
 
 For native apps, pin this repository as a submodule and run `git submodule update --init --recursive`. Include `nako-ui/kit/*` and `nako-ui/ui` in `workspace.blood`. For desktop `ui.app.Runner` windows also include `linux-host`, `mac-host` and `renderer/{host,paint,presenter,recovery,vulkan,metal,metal_frame}` from this checkout. List each renderer directory separately, as in [the workspace](workspace.blood). Give the app dependencies on `linux_host`, `mac_host` and `host` with `allow_ffi: true`. Native host calls need workspace access to `std.Unsafe`.
 
-The kit keeps its window and input APIs. Each window submits its marks, images and shaped text together. Linux uses HarfBuzz and FreeType with Vulkan on X11 or Wayland, macOS uses CoreText with Metal, and Windows uses the renderer’s Win32 host. The Mac host draws emoji and file icons as shaded masks and accepts external pixel uploads, not raw texture handles. Use headless windows for pixel readback. Android still builds its own wgpu host.
+The kit keeps its window and input APIs. Each window submits its marks, images and shaped text together. Linux uses HarfBuzz and FreeType with Vulkan on X11 or Wayland, macOS uses CoreText with Metal, and Windows uses the renderer’s Win32 host. The Mac host draws emoji and file icons as shaded masks and accepts external pixel uploads, not raw texture handles. Use headless windows for pixel readback. Android uses the same text code with Vulkan, or the CPU without a working driver. Its app exports the functions in `android-host` and passes its library to `ui_android_renderer` before starting.
 
 `nako.ui` includes retained controls for `ui.View` alongside `Paper`: actions, icon buttons, menu items, popups, sliders, scroll bars, title bars and resize grips. `file_paths` reads a dropped file list. See `gallery/controls.blood` for the same controls in a browser and a native window.
 

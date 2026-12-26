@@ -1,4 +1,4 @@
-// The Android window for ui: one ANativeWindow drawn with the Linux renderer (../linux/wgpu_linux.c).
+// The Android window for ui: one ANativeWindow drawn through ../linux/native_linux.c.
 // The activity's thread hands over windows and input. The app's thread owns the renderer.
 #include "shell_android.h"
 #include "../linux/ui_linux.h"
@@ -107,8 +107,8 @@ static void measure(void) {
     if (s.w_pt < 1u) s.w_pt = 1u;
     // Text stays sharp only when a point is the same number of pixels everywhere.
     s.scale = (float)s.next_w / (float)s.w_pt;
-    // Up to a point of the bottom is off the screen, rather than a strip left undrawn.
-    s.h_pt = (uint32_t)ceilf((float)s.next_h / s.scale - 0.01f);
+    // The activity gives a window a whole number of points tall, so nothing is stretched.
+    s.h_pt = (uint32_t)lroundf((float)s.next_h / s.scale);
     if (s.h_pt < 1u) s.h_pt = 1u;
 }
 
@@ -121,20 +121,20 @@ static void take_window(void) {
     if (s.win) {
         measure();
         if (s.gpu) {
-            (void)ui_gpu_set_window(s.gpu, s.win, s.next_w, s.next_h);
+            ui_gpu_set_window(s.gpu, s.win);
             ui_gpu_resize(s.gpu, s.w_pt, s.h_pt, s.scale);
         }
         push((HostEvent){ .kind = EV_RESIZE, .a = (int32_t)(s.w_pt * 16u), .b = (int32_t)(s.h_pt * 16u), .t_ns = now_ns() });
         if (!old) push((HostEvent){ .kind = EV_FOCUS, .t_ns = now_ns() });
     } else {
-        if (s.gpu) (void)ui_gpu_set_window(s.gpu, NULL, 0, 0);
+        if (s.gpu) ui_gpu_set_window(s.gpu, NULL);
         push((HostEvent){ .kind = EV_BLUR, .t_ns = now_ns() });
     }
     if (old) ANativeWindow_release(old);
     pthread_cond_broadcast(&wake);
 }
 
-uint64_t blood_ui_capabilities(void) { return UI_CAP_UI_SCALE | UI_CAP_IME; }
+uint64_t blood_ui_capabilities(void) { return UI_CAP_TRIS | UI_CAP_UI_SCALE | UI_CAP_IME; }
 uint64_t blood_ui_now_ns(void) { return now_ns(); }
 
 // Waits for the activity's first window. The size asked for doesn't matter here.
@@ -148,7 +148,6 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
     }
     UiSurface at = { .kind = UI_SURFACE_ANDROID, .wl_surface = s.win };
     s.gpu = ui_gpu_create(&at, s.w_pt, s.h_pt, s.scale);
-    if (s.gpu) (void)ui_gpu_set_window(s.gpu, s.win, s.next_w, s.next_h);
     pthread_mutex_unlock(&mu);
     return s.gpu ? HOST : 0;
 }
