@@ -16,6 +16,12 @@
 #include <wayland-client.h>
 #endif
 
+// A library using only kit layout or measurement can link without linux_host.
+// The four callbacks are one unit: never create a window with a partial host.
+#pragma weak nako_linux_open
+#pragma weak nako_linux_close
+#pragma weak nako_linux_image
+#pragma weak nako_linux_show
 extern uint64_t nako_linux_open(uint32_t kind, uint64_t display, uint64_t window);
 extern void nako_linux_close(uint64_t handle);
 extern uint32_t nako_linux_image(uint64_t handle, uint64_t slot, const uint8_t *, uint64_t, uint64_t w, uint64_t h);
@@ -40,6 +46,7 @@ struct UiGpu {
 };
 
 UiGpu *ui_gpu_create(const UiSurface *surface, uint32_t w, uint32_t h, float scale) {
+    if (!nako_linux_open || !nako_linux_close || !nako_linux_image || !nako_linux_show) return NULL;
     UiGpu *g = calloc(1, sizeof(*g));
     if (!g) return NULL;
     if (surface) g->surface = *surface;
