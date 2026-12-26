@@ -24,6 +24,8 @@ pub struct Region<Msg> { pub at: Spot, blocks: Vec<Block>, words: Vec<Words>, pr
 pub struct Shown { pub key: str, pub label: str, pub full: str, pub at: Spot }
 
 pub struct Paper<Msg> { pub regions: Vec<Region<Msg>> = [], pub text: ui.TextSizes = ui.TextSizes {}, pub theme: Theme = Theme {}, pub fields: Vec<Shown> = [],
+    /// Applies to subsequent buttons, segments, text fields and dropdowns. None keeps the standard pills.
+    pub skin: Option<ControlSkin> = .None,
     /// Where everything that can be pressed is.
     pub buttons: Vec<Spot> = [],
     /// The field being typed in, and where the pointer is.

@@ -51,11 +51,26 @@ pub struct TextField { pub key: str, pub label: str, pub text: str, pub hint: st
 pub fn Paper.text_field<Msg>(mut p: Paper<Msg>, at: Spot, own: TextField) {
     if p.is_loading { p.bar(at); return }
     let is_open = if p.draft is .Some(draft) { draft.key == own.key } else { false }
-    if own.has_frame { if is_open { p.frame(at, PAPER, PALE, at.h / 2.0) } else { p.block(at, FILL, at.h / 2.0) } }
-    let room = if own.has_frame { spot(at.x + 17.0, at.y, at.w - 34.0, at.h) } else { at }
+    let visible = !p.is_still && (p.skin.is_none() || p.holds(at))
+    let pad = 0.0f32
+    if own.has_frame {
+        if p.skin is .Some(skin) {
+            p.well(at, is_open, skin)
+            pad = 12.0
+        } else {
+            if is_open { p.frame(at, PAPER, PALE, at.h / 2.0) } else { p.block(at, FILL, at.h / 2.0) }
+            pad = 17.0
+        }
+    }
+    let room = at.middle(at.w - pad * 2.0, at.h)
     let look = Type { size: own.size, face: REGULAR, ink: INK }
-    if own.text.len() == 0 { let hint = p.short(own.hint, own.size, REGULAR, room.w); p.write(room, hint, Type { ink: GREY, ..look }) } else if !is_open { p.write(room, own.text, look) }
-    if !p.is_still { p.entry(at, room, own.key, own.label, own.text, own.text, look) }
+    if own.text.is_empty() {
+        p.write(room, p.short(own.hint, own.size, REGULAR, room.w), Type { ink: GREY, ..look })
+    } else if !is_open || p.skin.is_some() && !visible {
+        // Only shorten what is painted. Editing always starts with the full value.
+        if p.skin.is_some() { p.write(room, p.short(own.text, own.size, REGULAR, room.w), look) } else { p.write(room, own.text, look) }
+    }
+    if visible { p.entry(at, room, own.key, own.label, own.text, own.text, look) }
 }
 
 /// A pill that shows what is picked and opens a list.
@@ -63,9 +78,23 @@ pub struct Dropdown { pub label: str, pub text: str, pub is_open: bool = false, 
 
 pub fn Paper.dropdown<Msg>(mut p: Paper<Msg>, at: Spot, own: Dropdown, move msg: Msg) {
     if p.is_loading { p.bar(at); return }
-    if own.is_open { p.frame(at, own.fill, PALE, at.h / 2.0) } else { p.block(at, own.fill, at.h / 2.0) }
     let face = if own.is_bold { SEMIBOLD } else { REGULAR }
     let ink = if own.is_off { faded(INK) } else { INK }
+    if p.skin is .Some(skin) {
+        let enabled = !own.is_off && !p.is_still && p.holds(at)
+        if enabled { p.follows_pointer = true }
+        p.well(at, own.is_open || enabled && p.is_pointed(at), skin)
+        let room = spot(at.x + 12.0, at.y, at.w - 42.0, at.h)
+        p.write(room, p.short(own.text, own.size, face, room.w), Type { size: own.size, face, ink })
+        for i in 0..3 {
+            let d = i.to_f32() * 2.0
+            let y = at.y + at.h * 0.5 + (if own.is_open { 1.0 - d } else { d - 3.0 })
+            p.block(spot(at.x + at.w - 22.0 + d, y, 10.0 - d * 2.0, 2.0), PALE, 0.0)
+        }
+        if enabled { p.press(at, "${own.label}: ${own.text}", 0.0, own.is_open, .None, move msg) }
+        return
+    }
+    if own.is_open { p.frame(at, own.fill, PALE, at.h / 2.0) } else { p.block(at, own.fill, at.h / 2.0) }
     let text = p.short(own.text, own.size, face, at.w - 50.0)
     p.write(spot(at.x + 13.0, at.y, at.w - 40.0, at.h), text, Type { size: own.size, face, ink })
     p.icon(spot(at.x + at.w - 29.0, at.y + (at.h - 16.0) / 2.0, 16.0, 16.0), CHEVRON, ink)

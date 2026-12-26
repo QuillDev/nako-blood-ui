@@ -1,0 +1,53 @@
+/// An optional, square-edged alternative to pills. All colors follow the theme unless overridden.
+namespace nako.ui
+
+/// Use the same lettering on every button and segment. `lift` is a fraction of the fitted size.
+/// For a face outside the kit's table, supply its widths as the first row.
+pub struct ButtonFont {
+    pub size: f32
+    pub face: u8 = 1u8
+    pub lift: f32 = 0.0
+    pub metrics: ui.TextSizes = ui.TextSizes {}
+}
+
+/// `normal` replaces the button or panel surface. `active` goes over the accent fill,
+/// `hover` over the normal surface. Hosts without pictures use the theme alone.
+pub struct ControlSkin {
+    pub normal: str = ""
+    pub active: str = ""
+    pub hover: str = ""
+    pub radius: f32 = 6.0
+    pub inset: f32 = 2.0
+    pub font: Option<ButtonFont> = .None
+    pub icon_size: f32 = 18.0
+    pub segment_gap: f32 = 4.0
+    pub field_fill: u32 = PAPER
+    pub field_shadow: u32 = FILL
+}
+
+@derive(Copy, Eq)
+pub enum Plate { Normal, Active, Hover }
+
+/// The same surface as a button, for a larger selection or a popup.
+pub fn Paper.plate<Msg>(mut p: Paper<Msg>, at: Spot, state: Plate) {
+    if p.is_loading { p.bar(at); return }
+    let skin = p.skin ?? ControlSkin {}
+    if state is .Active {
+        let art = p.has_host_marks && !skin.active.is_empty()
+        let d = if art { skin.inset * 2.0 } else { 0.0f32 }
+        p.block(at.middle(at.w - d, at.h - d), ACCENT, skin.radius)
+        if art { p.picture(at, skin.active, "") }
+    } else if p.has_host_marks && !skin.normal.is_empty() {
+        p.picture(at, skin.normal, "")
+        if state is .Hover && !skin.hover.is_empty() { p.picture(at, skin.hover, "") }
+    } else { p.frame(at, if state is .Hover { HOVER } else { PAPER }, LINE, skin.radius) }
+}
+
+/// A recessed field with stepped corners and a focus rim.
+fn Paper.well<Msg>(mut p: Paper<Msg>, at: Spot, focus: bool, skin: ControlSkin) {
+    let rim = if focus { ACCENT } else { LINE }
+    p.block(at.middle(at.w - 4.0, at.h), rim, 0.0)
+    p.block(at.middle(at.w, at.h - 4.0), rim, 0.0)
+    p.block(at.middle(at.w - 4.0, at.h - 4.0), skin.field_fill, 0.0)
+    if !focus { p.block(spot(at.x + 2.0, at.y + 2.0, at.w - 4.0, 2.0), skin.field_shadow, 0.0) }
+}
