@@ -1,0 +1,81 @@
+/// Inter masks for the gallery's single-line labels, from web/page/inter.woff2.
+/// Each size has four faces, each face ASCII 32..126 followed by × and … .
+/// Row zero holds advances in 1/192 em. The layout and the pen use the same widths.
+namespace gallery.native
+
+const COUNT: u64 = 97
+const SIZES: [u64; 17] = [9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 32]
+
+fn font(mut win: desktop.Window) -> Option<ui.TextSizes> needs { std.sys.Fs } {
+    let data = std.sys.Fs.read("gallery-native/inter.png") ?? return .None
+    let atlas = image.png_decode(data, image.Caps { max_pixels: 2048 * 2048 }, .Libpng) ?? return .None
+    if atlas.w != 2048 || atlas.h != 2048 { return .None }
+    let mask = [atlas.pixels[i * 4] for i in 0..2048u64 * 2048]
+    let widths: Vec<f32> = []
+    for face in 0..4u64 { for i in 0..95u64 { widths.push(mask[face * COUNT + i].to_f32() / 192.0) } }
+    if !win.atlas(move mask) { return .None }
+    .Some(ui.TextSizes { widths: move widths })
+}
+
+@derive(Copy)
+struct Row { y: u64, size: u64, cols: u64 }
+
+fn row(px: f32) -> Row {
+    let top: u64 = 1
+    let best = Row { y: 1, size: 9, cols: 2048 / 13 }
+    for size in SIZES {
+        let cols = 2048 / (size + 4)
+        if std.f32.abs(px - size.to_f32()) > std.f32.abs(px - best.size.to_f32()) { break }
+        best = Row { y: top, size, cols }
+        top += (size + 2) * ((4 * COUNT + cols - 1) / cols)
+    }
+    best
+}
+
+fn text_clip(fb: ui.engine.FrameBuffers, r: ui.engine.TextRun, area: ui.Rect) -> Option<paint.Clip> {
+    let v = std.simd.f32x4.to_array(r.clip)
+    let c = if r.align & 64 != 0 { clip(fb, v[0].to_bits()) } else { paint.Clip { rect: r.clip } }
+    let b = std.simd.f32x4.to_array(c.rect)
+    let box = area
+    let corners: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    if b != corners {
+        let (cut, radii) = ui.engine.clip_rounded_to(ui.Rect.new(b[0], b[1], b[2], b[3]), std.simd.f32x4.to_array(c.radii), area, corners)
+        box = cut
+        corners = radii
+    }
+    if box.w <= 0.0 || box.h <= 0.0 { return .None }
+    .Some(paint.Clip { rect: std.simd.f32x4.from_array([box.x, box.y, box.w, box.h]), radii: std.simd.f32x4.from_array(corners) })
+}
+
+fn letters(mut frame: vulkan.Frame, fb: ui.engine.FrameBuffers, r: ui.engine.TextRun, bytes: [u8], scale: f32, sizes: ui.TextSizes) -> bool {
+    let v = std.simd.f32x4.to_array(r.rect)
+    let shift = std.simd.f32x2.to_array(r.shift)
+    let area = ui.Rect.new(v[0] + shift[0], v[1] + shift[1], v[2], v[3])
+    let .Some(cut) = text_clip(fb, r, area) else { return true }
+    let from = r.byte_off.to_u64()
+    let text = std.text.from_utf8_slice(bytes[from..from + r.byte_len.to_u64()]) ?? return false
+    let px = r.size_milli.to_f32() * scale / 16.0
+    let face = if r.face < 4 { r.face } else { 0 }
+    let spare = std.f32.max(0.0, area.w * scale - sizes.width(text, face, px))
+    let x = area.x * scale + (match r.align & 3 { 1 => spare * 0.5, 2 => spare, _ => 0.0 })
+    let base = (area.y + area.h * 0.5) * scale + px * (if r.align & 4 != 0 { 0.365 } else { 0.325 })
+    let line = row(px)
+    let (w, h) = (line.size + 4, line.size + 2)
+    let y = std.f32.round(base - line.size.to_f32() * 0.8 - 1.0)
+    let a = r.rgba[3].to_f32() / 255.0
+    let color = std.simd.f32x4.from_array([ui.srgb_u8_to_linear(r.rgba[0]) * a, ui.srgb_u8_to_linear(r.rgba[1]) * a, ui.srgb_u8_to_linear(r.rgba[2]) * a, a]).to_f16()
+    for ch in text.chars() {
+        let index = if ch >= 32 && ch <= 126 { ch.to_u64() - 32 } else if ch == 215 { 95 } else if ch == 8230 { 96 } else { 31 }
+        let slot = face.to_u64() * COUNT + index
+        let u = (slot % line.cols) * w
+        let t = line.y + (slot / line.cols) * h
+        if ch != 32 && !frame.glyph(paint.Glyph {
+            pos: std.simd.f32x2.from_array([std.f32.round(x) - 2.0, y]), color
+            size: std.simd.f32x2.from_array([w.to_f32(), h.to_f32()]).to_f16()
+            uv_pos: std.simd.f32x2.from_array([u.to_f32() / 2048.0, t.to_f32() / 2048.0]).to_f16()
+            polarity: ((r.align >> 4) & 3).to_u32()
+        }, cut) { return false }
+        x += sizes.widths[face.to_u64() * 95 + (if index < 95 { index } else { 65 })] * px
+    }
+    true
+}

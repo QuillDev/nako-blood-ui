@@ -1,0 +1,59 @@
+namespace gallery.native
+
+fn named(key: input.Key) -> (str, ui.KeyIn) {
+    match key {
+        .Tab => ("Tab", .Tab), .Enter => ("Enter", .Enter), .Escape => ("Escape", .Escape)
+        .Space => (" ", .Space), .Backspace => ("Backspace", .Backspace), .Delete => ("Delete", .Delete)
+        .Home => ("Home", .Home), .End => ("End", .End), .PageUp => ("PageUp", .PageUp), .PageDown => ("PageDown", .PageDown)
+        .Left => ("ArrowLeft", .Left), .Right => ("ArrowRight", .Right), .Up => ("ArrowUp", .Up), .Down => ("ArrowDown", .Down)
+        .Function(n) => ("", .F { n: n.to_u8() })
+    }
+}
+
+fn field(scene: ui.Scene<gallery.Msg>, id: ui.Id) -> str {
+    let .Some(sem) = scene.a11y.node(id) else { return "" }
+    if !(sem.role is .TextField) { return "" }
+    let start = sem.label_at.to_u64()
+    std.text.from_utf8_slice(scene.a11y.curr.bytes.view_of()[start..start + sem.label_len.to_u64()]) ?? ""
+}
+
+// The gallery handles page and list navigation. The kit owns focus, editing,
+// button activation, slider capture and keyboard traversal.
+fn dispatch(mut scene: ui.Scene<gallery.Msg>, mut app: App, win: desktop.Window, e: input.Event, m: input.Modifiers, scale: f32) needs { desktop.Host } {
+    let mods = ui.Mods { shift: m.shift, ctrl: m.control, opt: m.alt, cmd: m.meta }
+    match e {
+        .Pointer { x, y, phase, button, .. } => {
+            let primary: u32 = if std.os.target() is .MacOs { 0 } else { 1 }
+            if (phase == .Down || phase == .Up) && button != primary { return }
+            let (a, b) = (x.to_f32() / scale, y.to_f32() / scale)
+            match phase {
+                .Down => { let _ = app.g.down(a, b, m.shift, false); scene.input(mut app, ui.Input.Down { x: a, y: b }) }
+                .Up => { app.g.up(); scene.input(mut app, ui.Input.Up { x: a, y: b }) }
+                .Move | .Enter => { app.g.move_to(a, b); scene.input(mut app, ui.Input.Move { x: a, y: b }) }
+                .Leave => { app.g.move_to(-1.0, -1.0); scene.input(mut app, ui.Input.Move { x: -1.0, y: -1.0 }) }
+                .Cancel => { app.g.up(); scene.input(mut app, ui.Input.Cancel) }
+                .Other => return
+            }
+        }
+        .Focus { active: false } => { app.g.up(); scene.input(mut app, ui.Input.Cancel) }
+        .Scroll { x, y, dx, dy, .. } => {
+            let _ = app.g.scroll.wheel(x.to_f32() / scale, y.to_f32() / scale, dx.to_f32() * 48.0, dy.to_f32() * 48.0)
+        }
+        .Key { phase: .Down, .. } => {
+            if win.key(e) is .Some(k) {
+                let (word, key) = named(k)
+                let typing = !field(scene, scene.focused()).is_empty()
+                if !app.g.key(word, m.shift, typing, false) { scene.input(mut app, ui.Input.Key { key, mods }) }
+            } else if m.control || m.meta {
+                if win.shortcut(e) is .Some(ch) { scene.input(mut app, ui.Input.Key { key: .Char { ch }, mods }) }
+            }
+        }
+        .Text { scalar } => {
+            // Space is already a named key.
+            if scalar > 32 && scalar != 127 { scene.input(mut app, ui.Input.Key { key: .Char { ch: scalar } }) }
+        }
+        _ => return
+    }
+    app.g.compose()
+    scene.invalidate()
+}

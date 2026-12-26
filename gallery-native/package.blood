@@ -1,0 +1,19 @@
+/// The component gallery in a renderer window.
+Package {
+    name: "gallery.native"
+    entry: "gallery.native.main"
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "nako.ui", allow_ffi: true }
+        Dep { name: "gallery", allow_ffi: true }
+        // Windows also links the kit’s live resize callback, even for a headless scene.
+        Dep { name: "host", allow_ffi: true }
+        Dep { name: "desktop", allow_ffi: true }
+        Dep { name: "input" }
+        Dep { name: "presenter", allow_ffi: true }
+        Dep { name: "vulkan", allow_ffi: true }
+        Dep { name: "paint" }
+        Dep { name: "image", source: .Blood }
+    ]
+}

@@ -62,7 +62,8 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 - `ui`: the components: buttons, segments, navs, fields, dropdown, searchable list, data grid, line charts, detail card, dialog, drawer, sidebar, tooltip, scrolling, rows and columns. Each can draw itself while it loads.
 - `web`: the browser host: keys, clipboard, touch, links and downloads
 - `desktop`: what a native window supplies
-- `gallery`, `gallery-web`, `gallery-desktop`: every component with made-up data, in a browser and in a window
+- `gallery`: every component with made-up data, shared by `gallery-web`, `gallery-native` and the older Linux `gallery-desktop`
+- `renderer`: [nako-renderer](https://github.com/QuillDev/nako-renderer), the window, input and drawing backend for `gallery-native`
 - `example`: a small browser app that splits a bill
 - `kit`: a copy of Blood's UI kit, changed as listed in `kit/CHANGES.md`
 
@@ -71,10 +72,11 @@ Components for Blood apps, black and white, drawn by the app itself. The same co
 | Target | State |
 |---|---|
 | Browser (Wasm) | Used by a real app, tested in Chrome only |
-| Linux window | The gallery runs on X11. Pictures show only their letters, loading bars don't shimmer, and the clipboard, links and downloads aren't connected |
-| Windows | Use the separate `nako-renderer` host. |
+| macOS | Native gallery tested on Apple silicon with Metal |
+| Linux | Native gallery tested on X11 with software Vulkan (Mesa lavapipe) |
+| Windows | Win32 gallery tested under Wine with lavapipe, not on a Windows machine |
 | Android | The native window is in `kit/ui/android`. The app provides its platform bridge. |
-| macOS, iOS | Not tested. |
+| iOS | Not tested. |
 
 ## Use it
 
@@ -112,7 +114,27 @@ paper.button(row.next(110.0), nako.ui.Button { label: "Save", kind: .Main }, Msg
 
 ## Work on it
 
-`scripts/check.sh` checks and tests everything. To try the browser apps:
+From the repository root with Blood 0.0.23, set up the workspace before checking or building any target:
+
+```sh
+git submodule update --init renderer
+blood pkg fetch
+scripts/check.sh
+```
+
+To run the same gallery on macOS, Linux or Windows (use `gallery-run.exe` on Windows):
+
+```sh
+blood build gallery.native.main -o gallery-run
+./gallery-run
+./gallery-run --check
+```
+
+Run from the root so the gallery can read `gallery-native/inter.png`. This glyph mask comes from [Inter](web/page/inter-LICENSE.txt) and covers printable ASCII, × and … . Other characters display as `?`. The gallery has no full input method editor. Pictures show initials, loading bars don't shimmer, and clipboard, links and downloads aren't connected.
+
+`--check` presents one frame at 1× and requires shapes, strokes, glyphs and the expected backend (Metal or Vulkan). It fails on renderer CPU fallback. A software Vulkan driver passes, so this doesn't prove hardware acceleration.
+
+To try the browser apps:
 
 ```sh
 scripts/build-web.sh gallery-web build/web/gallery
@@ -120,7 +142,7 @@ scripts/build-web.sh example build/web/example
 python3 -m http.server --bind 127.0.0.1 --directory build/web 8000
 ```
 
-The font in `web/page` is Inter with fixed-width figures, under the SIL Open Font License beside it. The desktop gallery needs clang, wgpu-native, HarfBuzz, FreeType, Fontconfig, Wayland, XCB, xkbcommon and D-Bus:
+The font in `web/page` is Inter with fixed-width figures, under the SIL Open Font License beside it. The older Linux desktop gallery needs clang, wgpu-native, HarfBuzz, FreeType, Fontconfig, Wayland, XCB, xkbcommon and D-Bus:
 
 ```sh
 blood build gallery.desktop.main -o build/gallery-desktop

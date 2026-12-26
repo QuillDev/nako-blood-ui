@@ -127,7 +127,7 @@ pub fn Gallery.compose(mut g: Gallery) {
     let page = nako.ui.Column { at: nako.ui.spot(room.x + 24.0, 16.0 - moved.y, room.w - 48.0, full.h), gap: 16.0 }
     g.tops = []
     let bar = nako.ui.Row { at: page.next(36.0) }
-    g.paper.write(bar.next(360.0), "Nako Blood UI gallery, made-up data", nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD })
+    g.paper.write(bar.next(360.0), "Nako UI gallery, made-up data", nako.ui.Type { size: 16.0, face: nako.ui.SEMIBOLD })
     g.paper.button(bar.next(120.0), nako.ui.Button { label: if g.is_loading { "Show data" } else { "Show loading" } }, press("loading"))
     let themes: [Msg; 2] = [press("light"), press("dark")]
     g.paper.segments(bar.next(140.0), nako.ui.Segments { label: "Theme", words: ["Light", "Dark"], picked: if g.is_dark { 1 } else { 0 } }, themes)

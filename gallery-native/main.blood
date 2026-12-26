@@ -1,0 +1,81 @@
+namespace gallery.native
+
+struct App { g: gallery.Gallery, focus_search: bool = false }
+
+impl ui.App<gallery.Msg> for App {
+    fn draw(s: App, mut v: ui.View<gallery.Msg>) { s.g.draw(mut v) }
+    fn on(mut s: App, msg: gallery.Msg, mut _cmds: ui.Cmds<gallery.Msg>) {
+        let was_open = s.g.over == "list"
+        s.g.on(msg)
+        s.focus_search = !was_open && s.g.over == "list"
+    }
+}
+
+fn update(mut scene: ui.Scene<gallery.Msg>, mut app: App, mut shell: ui.Window) {
+    let now = std.perf.now_ns()
+    scene.input(mut app, ui.Input.Tick { now_ns: now })
+    if app.g.side.tick(now, false) { app.g.compose(); scene.invalidate() }
+    shell.core.theme = if app.g.is_dark { .Dark } else { .Light }
+    let _ = scene.step(app, mut shell, app.g.text)
+    if app.focus_search {
+        app.focus_search = false
+        for f in scene.slab.v.fields {
+            if field(scene, f.id) == "Search list" {
+                scene.input(mut app, ui.Input.Focus { id: f.id })
+                break
+            }
+        }
+    }
+    if app.g.focused(field(scene, scene.focused())) {
+        app.g.compose()
+        scene.invalidate()
+        let _ = scene.step(app, mut shell, app.g.text)
+    }
+}
+
+fn run(check: bool) -> u8 needs { desktop.Host, std.Unsafe, std.sys.Fs, std.sys.Stdio } {
+    let retina: u32 = if std.os.target() is .MacOs && !check { 2 } else { 1 }
+    let win = desktop.Window.open("Nako UI gallery", 1200 * retina, 900 * retina) ?? return 1
+    defer desktop.Window.close(move win)
+    let .Some(text) = font(mut win) else { std.sys.Stdio.eprintln("Run from the repository root with gallery-native/inter.png"); return 2 }
+    let app = App { g: gallery.Gallery { text } }
+    let scene = ui.Scene.open<gallery.Msg>(1024, app.g.window.w, app.g.window.h)
+    let shell = ui.Window.headless(.Light)
+    app.g.compose()
+    let wait = false
+    loop {
+        let event = win.next_with_modifiers(wait)
+        if event is .Some((.Close, _)) { return if check { 1 } else { 0 } }
+        let .Some((w, h)) = win.size() else { wait = true; continue }
+        let scale = if check { 1.0 } else { win.scale() }
+        let width = std.f32.max(1.0, std.f32.round(w.to_f32() / scale))
+        let height = std.f32.max(1.0, std.f32.round(h.to_f32() / scale))
+        if width != app.g.window.w || height != app.g.window.h {
+            app.g.window = nako.ui.spot(0.0, 0.0, width, height)
+            app.g.compose()
+            scene.input(mut app, ui.Input.Resize { width, height })
+            scene.invalidate()
+        }
+        if event is .Some((e, mods)) { dispatch(mut scene, mut app, win, e, mods, scale) }
+        update(mut scene, mut app, mut shell)
+        let frame = vulkan.Frame.new(width.to_u32(), height.to_u32(), scale)
+        let fb = shell.core.fb
+        let bytes = if fb.text.is_empty() { scene.slab.v.decl.bytes.view_of() } else { fb.text.view_of() }
+        if !render(mut frame, fb, bytes, scale, app.g.text) { return 3 }
+        let backend = win.present(frame)
+        if check {
+            if frame.quads().is_empty() || frame.glyphs().is_empty() || frame.strokes().is_empty() { return 3 }
+            if std.os.target() is .MacOs && backend is .Some(.Metal) { std.sys.Stdio.eprintln("Metal"); return 0 }
+            if !(std.os.target() is .MacOs) && backend is .Some(.Vulkan) { std.sys.Stdio.eprintln("Vulkan"); return 0 }
+            std.sys.Stdio.eprintln("Expected Metal or Vulkan, got a CPU frame or no presentation")
+            return 4
+        }
+        wait = backend.is_some() && !scene.wants_frame_now() && !app.g.side.is_sliding()
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.Unsafe } {
+        provide { desktop.Host, std.sys.Host } { run(std.sys.Env.arg(0) == .Some("--check")) }
+    }
+}

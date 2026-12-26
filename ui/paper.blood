@@ -206,7 +206,6 @@ pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (st
                             at: ui.Rect.new(w.at.x - one.at.x, w.at.y - one.at.y + (w.at.h - line) / 2.0, w.at.w, line), color: t.color(w.look.ink, 1.0), font: ui.Font.aligned(w.look.size, w.look.face, w.look.align),
                         })
                     }
-                    if !p.has_host_marks { for i in 0..one.words.len() { if mark_kind(one.words[i].text) == 2u8 { stroke_mark(mut v, t, i, one.at, one.words[i]) } } }
                     for own in one.slides {
                         // Kept as a share of the way across, so scrolling doesn't set it off.
                         let now = v.spring(own.label, own.picked.to_f32(), ui.motion.SWIFT)
@@ -218,6 +217,8 @@ pub fn Paper.show<Msg: std.Clone>(p: Paper<Msg>, mut v: ui.View<Msg>, typed: (st
                             let _ = v.paint_text(own.words[i], ui.PaintText { at: ui.Rect.new(x + i.to_f32() * w, y + (h - line) / 2.0, w, line), color: ui.Color.mix_srgb(t.color(GREY, 1.0), t.color(ON_ACCENT, 1.0), covered), font: ui.Font.aligned(14.0, REGULAR, .Center) })
                         }
                     }
+                    // Finish the group's paint before stroke_mark opens its first child.
+                    if !p.has_host_marks { for i in 0..one.words.len() { if mark_kind(one.words[i].text) == 2u8 { stroke_mark(mut v, t, i, one.at, one.words[i]) } } }
                     for i in 0..one.presses.len() {
                         let b = one.presses[i]
                         let tint: Option<ui.Color> = if b.over is .Some(rgb) { .Some(t.color(rgb, 0.08)) } else { .Some(ui.Color.clear()) }
