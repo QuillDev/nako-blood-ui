@@ -1,6 +1,6 @@
 # Changes to Blood's UI kit
 
-The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0.19 (MIT, see `LICENSE`). Built with 0.0.23. Native hosts here are Linux and Android. Windows apps link `blood-ui-windows` instead of compiling a second host.
+The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0.19 (MIT, see `LICENSE`). Built with 0.0.23. Native hosts here are Linux and Android. Windows apps link `nako-renderer` instead of compiling a second host.
 
 - `ui/text/sizes.blood` is new: text sizes and line breaks from a table of character widths that the host measures.
 - `web/surface.blood` lays text out with those sizes.
