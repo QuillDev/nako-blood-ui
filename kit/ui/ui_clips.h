@@ -1,4 +1,4 @@
-// The frame's clip table, the same on both GPU hosts (mac/metal_mac.m, linux/wgpu_linux.c).
+// The frame's clip table is shared by the native hosts.
 // FrameBuffers.clips (blood_ui_present_frame's clips) fill clip-buffer slots 0..fb_cn, and each
 // StrokeInst.meta[0] / TriInst.meta[0] names one of them or UI_NO_CLIP. The host appends the clips
 // it shapes TextRuns and IconRuns with from fb_cn on, so neither overwrites the other.

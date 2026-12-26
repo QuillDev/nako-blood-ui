@@ -1,7 +1,7 @@
 /// Presentation for the kit's Android window.
 Package {
     name: "android_host"
-    ffi: Ffi {}
+    ffi: Ffi { symbols: ["blood_ui_*", "nako_android_*"] }
     deps: [
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "host", allow_ffi: true }

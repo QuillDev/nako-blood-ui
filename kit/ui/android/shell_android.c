@@ -1,13 +1,12 @@
-// The Android window for ui: one ANativeWindow drawn through ../linux/native_linux.c.
-// The activity's thread hands over windows and input. The app's thread owns the renderer.
+// The activity supplies windows and input. The app thread owns the Blood presenter.
 #include "shell_android.h"
-#include "../linux/ui_linux.h"
 #include <android/native_window.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "../linux/measure_linux.h"
 
 #define EV_TICK 1u
 #define EV_RESIZE 2u
@@ -33,7 +32,9 @@ static struct {
     float next_scale;
     bool moved;            // next isn't in use yet.
     // The app's thread.
-    UiGpu *gpu;
+    UiText *text;
+    uint64_t handle;
+    void (*detach)(uint64_t);
     ANativeWindow *win;
     uint32_t w_pt, h_pt;
     float scale;
@@ -97,7 +98,7 @@ void ui_android_window(ANativeWindow *win, uint32_t w, uint32_t h, float scale) 
     s.moved = true;
     pthread_cond_broadcast(&wake);
     // Android takes the window back as soon as this returns.
-    if (!win) for (uint64_t until = now_ns() + 1500000000uLL; s.moved && s.gpu && now_ns() < until;) wait_until(until);
+    if (!win) for (uint64_t until = now_ns() + 1500000000uLL; s.moved && s.text && now_ns() < until;) wait_until(until);
     pthread_mutex_unlock(&mu);
 }
 
@@ -116,18 +117,15 @@ static void measure(void) {
 static void take_window(void) {
     if (!s.moved) return;
     ANativeWindow *old = s.win;
+    if (old && old != s.next && s.handle) s.detach(s.handle);
     s.win = s.next;
     s.moved = false;
     if (s.win) {
         measure();
-        if (s.gpu) {
-            ui_gpu_set_window(s.gpu, s.win);
-            ui_gpu_resize(s.gpu, s.w_pt, s.h_pt, s.scale);
-        }
+        if (s.text) ui_text_set_scale(s.text, s.scale);
         push((HostEvent){ .kind = EV_RESIZE, .a = (int32_t)(s.w_pt * 16u), .b = (int32_t)(s.h_pt * 16u), .t_ns = now_ns() });
         if (!old) push((HostEvent){ .kind = EV_FOCUS, .t_ns = now_ns() });
     } else {
-        if (s.gpu) ui_gpu_set_window(s.gpu, NULL);
         push((HostEvent){ .kind = EV_BLUR, .t_ns = now_ns() });
     }
     if (old) ANativeWindow_release(old);
@@ -137,35 +135,45 @@ static void take_window(void) {
 uint64_t blood_ui_capabilities(void) { return UI_CAP_TRIS | UI_CAP_UI_SCALE | UI_CAP_IME; }
 uint64_t blood_ui_now_ns(void) { return now_ns(); }
 
-// Waits for the activity's first window. The size asked for doesn't matter here.
-uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t title_len, uint64_t kind) {
-    (void)w; (void)h; (void)title; (void)title_len; (void)kind;
+// The app thread waits for the first window and stays the only owner of the handle.
+uint64_t nako_android_open(uint64_t handle, void (*detach)(uint64_t)) {
     pthread_once(&once, setup);
-    if (s.gpu) return 0;
+    if (s.text || !handle || !detach) return 0;
     pthread_mutex_lock(&mu);
     while (!s.win) {
         if (s.moved) take_window(); else pthread_cond_wait(&wake, &mu);
     }
-    UiSurface at = { .kind = UI_SURFACE_ANDROID, .wl_surface = s.win };
-    s.gpu = ui_gpu_create(&at, s.w_pt, s.h_pt, s.scale);
+    s.text = ui_text_create(s.scale);
+    if (s.text) {
+        s.handle = handle;
+        s.detach = detach;
+    } else {
+        ANativeWindow_release(s.win);
+        s.win = NULL;
+    }
     pthread_mutex_unlock(&mu);
-    return s.gpu ? HOST : 0;
+    return s.text ? HOST : 0;
 }
 
-uint64_t blood_ui_close(uint64_t host) {
-    if (host != HOST || !s.gpu) return 0;
+uint64_t nako_android_handle(uint64_t host) { return host == HOST ? s.handle : 0; }
+
+void nako_android_close(void) {
     pthread_mutex_lock(&mu);
-    ui_gpu_destroy(s.gpu);
-    s.gpu = NULL;
+    s.handle = 0;
+    s.detach = NULL;
+#if UI_LINUX_MEASURE_DIRECT_HB
+    ui_measure_forget_text(s.text);
+#endif
+    ui_text_destroy(s.text);
+    s.text = NULL;
     if (s.win) ANativeWindow_release(s.win);
     s.win = NULL;
     pthread_cond_broadcast(&wake);
     pthread_mutex_unlock(&mu);
-    return 0;
 }
 
 uint64_t blood_ui_poll(uint64_t host, uint64_t wait_ms, HostEvent *out, uint64_t cap) {
-    if (host != HOST || !s.gpu || !out || !cap) return 0;
+    if (host != HOST || !s.text || !out || !cap) return 0;
     pthread_mutex_lock(&mu);
     take_window();
     uint64_t now = now_ns();
@@ -205,14 +213,9 @@ uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_
     return 1;
 }
 
-uint64_t blood_ui_present_frame(
-    uint64_t host, const QuadInst *quads, uint64_t quad_n, const TriInst *tris, uint64_t tri_n, const IconRun *icons, uint64_t icon_n,
-    const TextRun *runs, uint64_t run_n, const uint8_t *text, uint64_t text_n, const StrokeInst *strokes, uint64_t stroke_n,
-    const ImageInst *images, uint64_t image_n, const ClipRect *clips, uint64_t clip_n, uint64_t flags, uint64_t side_milli
-) {
-    // The app draws its icons as images.
-    (void)icons; (void)icon_n;
-    if (host != HOST || !s.gpu || (flags & UI_PRESENT_OFFSCREEN)) return 0;
+typedef struct { uint32_t w, h; float scale; } View;
+uint64_t nako_android_frame(uint64_t flags, View *view) {
+    if (flags & UI_PRESENT_OFFSCREEN) return 0;
     bool active = (flags & 1uLL) != 0;
     if (active && !s.animating) s.tick_at = now_ns() + TICK_NS;
     s.animating = active;
@@ -221,33 +224,47 @@ uint64_t blood_ui_present_frame(
     pthread_mutex_unlock(&mu);
     // The next poll takes the new window and asks for a redraw.
     if (gone) return 0;
-    return ui_gpu_render_scene(s.gpu, tris, (uint32_t)tri_n, quads, (uint32_t)quad_n, runs, (uint32_t)run_n, text, text_n,
-        strokes, (uint32_t)stroke_n, images, (uint32_t)image_n, clips, (uint32_t)clip_n, (float)side_milli / 256.0f);
+    *view = (View){ s.w_pt, s.h_pt, s.scale };
+    ui_text_begin_frame(s.text);
+    return (uintptr_t)s.win;
+}
+
+uint64_t nako_android_shape(const TextRun *run, const uint8_t *bytes, uint64_t len,
+                            GlyphInst *out, uint64_t cap, ClipRect *clips, uint64_t limit,
+                            uint32_t *count, uint32_t original) {
+    return ui_text_shape(s.text, run, 1, bytes, len, (run->align & UI_RUN_OVERLAY) != 0,
+                         out, 0, cap, clips, count, limit, original);
+}
+
+uint32_t nako_android_dirty(uint32_t color) {
+    uint32_t lo, hi;
+    return color ? ui_text_take_colors(s.text, &lo, &hi) : ui_text_take_dirty(s.text, &lo, &hi);
+}
+
+void nako_android_copy(uint32_t color, uint8_t *out, uint64_t len) {
+    if (color && len == 4 * UI_COLORS_DIM * UI_COLORS_DIM) memcpy(out, ui_text_colors(s.text), len);
+    if (!color && len == UI_ATLAS_DIM * UI_ATLAS_DIM) memcpy(out, ui_text_atlas(s.text), len);
 }
 
 uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64_t n, uint64_t weight) {
-    return host == HOST && s.gpu && face <= 255u && ui_gpu_register_face(s.gpu, (uint32_t)face, spec, n, (uint32_t)(weight > 3u ? 3u : weight));
+    if (host != HOST || !s.text || face > 255) return 0;
+    if (weight > 3) weight = 3;
+    bool ok = ui_text_register_face(s.text, face, spec, n, weight);
+#if UI_LINUX_MEASURE_DIRECT_HB
+    ui_measure_note_face(s.text, face, spec, n, weight, ok);
+#endif
+    return ok;
 }
 float blood_ui_measure_text(uint64_t host, const uint8_t *text, uint64_t n, float size, uint64_t weight, const uint8_t *family, uint64_t family_n) {
-    if (host != HOST || !s.gpu) return 0.0f;
-    return ui_text_measure(ui_gpu_text(s.gpu), s.scale, text, n, size, (uint32_t)(weight < UI_FACE_SLOTS ? weight : 0u), family, family_n);
+    if (host != HOST || !s.text) return 0.0f;
+    return ui_text_measure(s.text, s.scale, text, n, size, (uint32_t)(weight < UI_FACE_SLOTS ? weight : 0u), family, family_n);
 }
 uint64_t blood_ui_font_metrics(uint64_t host, float size, uint64_t face, float *out, uint64_t cap) {
-    if (host != HOST || !s.gpu || !out || cap < 4uLL || face >= UI_FACE_SLOTS) return 0;
-    return ui_text_font_metrics(ui_gpu_text(s.gpu), size, (uint32_t)face, out) ? 4u : 0u;
+    if (host != HOST || !s.text || !out || cap < 4uLL || face >= UI_FACE_SLOTS) return 0;
+    return ui_text_font_metrics(s.text, size, (uint32_t)face, out) ? 4u : 0u;
 }
-uint64_t blood_ui_image(uint64_t host, uint64_t id, const uint8_t *rgba, uint64_t n, uint64_t w, uint64_t h) {
-    if (host != HOST || !s.gpu || id > UINT32_MAX || w > UINT32_MAX || h > UINT32_MAX) return 0;
-    return ui_gpu_upload_image(s.gpu, (uint32_t)id, rgba, n, (uint32_t)w, (uint32_t)h);
-}
-uint64_t blood_ui_image_release(uint64_t host, uint64_t id) {
-    if (host != HOST || !s.gpu || !id || id > UINT32_MAX) return 0;
-    ui_gpu_release_image(s.gpu, (uint32_t)id);
-    return 1;
-}
-
 uint64_t blood_ui_adopt(uint64_t host) {
-    if (host != HOST || !s.gpu) return 0;
+    if (host != HOST || !s.text) return 0;
     ui_android_event(EV_RESIZE, 0, (int32_t)(s.w_pt * 16u), (int32_t)(s.h_pt * 16u));
     ui_android_event(s.win ? EV_FOCUS : EV_BLUR, 0, 0, 0);
     return host;

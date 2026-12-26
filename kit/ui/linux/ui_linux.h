@@ -1,5 +1,5 @@
 // Linux-specific C interface on top of the shared WindowHost ABI (../ui_host_abi.h):
-// optional Wayland/X11/wgpu/HarfBuzz/AT-SPI header probes, ELF .deplibs, blood_linux_* smoke
+// optional Wayland/X11/HarfBuzz/AT-SPI header probes, ELF .deplibs, blood_linux_* smoke
 // entry points, and internal text/GPU/a11y renderer interfaces.
 #pragma once
 #if !defined(__clang__) && defined(__GNUC__)
@@ -40,9 +40,6 @@ typedef uint16_t blood_f16x2 __attribute__((vector_size(4)));
 #  if defined(UI_LINUX_HAS_WAYLAND_PROTO) && __has_include("third_party/text-input-unstable-v3-client-protocol.h")
 #    define UI_LINUX_HAS_TEXT_INPUT 1
 #  endif
-#  if !defined(UI_LINUX_HAS_WGPU) && __has_include(<webgpu/webgpu.h>) && __has_include(<webgpu/wgpu.h>)
-#    define UI_LINUX_HAS_WGPU 1
-#  endif
 #  if __has_include(<fontconfig/fontconfig.h>) && __has_include(<ft2build.h>) && \
       __has_include(<hb.h>) && __has_include(<hb-ft.h>)
 #    define UI_LINUX_HAS_TEXT 1
@@ -59,9 +56,6 @@ typedef uint16_t blood_f16x2 __attribute__((vector_size(4)));
 #endif
 #ifndef UI_LINUX_HAS_TEXT_INPUT
 #  define UI_LINUX_HAS_TEXT_INPUT 0
-#endif
-#ifndef UI_LINUX_HAS_WGPU
-#  define UI_LINUX_HAS_WGPU 0
 #endif
 #ifndef UI_LINUX_HAS_TEXT
 #  define UI_LINUX_HAS_TEXT 0
@@ -146,7 +140,7 @@ bool         ui_linux_a11y_update(
 bool         ui_linux_a11y_announce(UiLinuxA11y *a, const uint8_t *text, uint64_t text_len, bool polite);
 void         ui_linux_a11y_destroy(UiLinuxA11y *a);
 
-// Text (text_linux.c, for wgpu_linux.c): an R8 2048x2048 glyph atlas in 4 subpixel bins, rasterized
+// Text (text_linux.c): an R8 2048x2048 glyph atlas in 4 subpixel bins, rasterized
 // by FreeType from the faces Fontconfig finds, shaped by HarfBuzz.
 typedef struct UiText UiText;
 UiText        *ui_text_create(float scale);
@@ -188,7 +182,7 @@ bool           ui_text_font_metrics(UiText *t, float size_pt, uint32_t face, flo
 
 // The surface the renderer presents to: none (headless, an offscreen target), a Wayland
 // wl_surface, or an X11 window.
-typedef enum { UI_SURFACE_HEADLESS = 0, UI_SURFACE_WAYLAND = 1, UI_SURFACE_XCB = 2, UI_SURFACE_ANDROID = 3 } UiSurfaceKind;
+typedef enum { UI_SURFACE_HEADLESS = 0, UI_SURFACE_WAYLAND = 1, UI_SURFACE_XCB = 2 } UiSurfaceKind;
 typedef struct {
     UiSurfaceKind kind;
     void         *display;    // struct wl_display * or xcb_connection_t *
@@ -207,8 +201,6 @@ bool ui_gpu_post_next(UiGpu *g, UiLinuxPostPass fn, void *ctx);
 uint64_t blood_linux_post_next(uint64_t host, UiLinuxPostPass fn, void *ctx);
 
 UiGpu   *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale);
-// Android: moves the renderer to another ANativeWindow, or takes it off the screen when NULL.
-void     ui_gpu_set_window(UiGpu *g, void *window);
 void     ui_gpu_resize(UiGpu *g, uint32_t width_pt, uint32_t height_pt, float scale);
 // Every slice is copied inside the call; answers the encode and submit time in microseconds.
 uint64_t ui_gpu_render(

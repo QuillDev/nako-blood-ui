@@ -1004,7 +1004,6 @@ export function readRuns(buffer, r, nr, text, nt, clips = null, clipCount = 0) {
   return runs
 }
 
-// Identical shader, uniforms, instance stride and blend to pkg/ui/linux/wgpu_linux.c.
 // Storage and clip buffers double on demand and upload directly from Wasm linear memory
 // when quads are base-before-overlay in ascending draw bands and every QUAD_CLIP_INDEX fits
 // in the frame's clips (staging interleaved or band-decreasing frames in stable
