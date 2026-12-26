@@ -1,9 +1,9 @@
 /// The components, and the copy of Blood's UI kit they draw with.
 Workspace {
-    members: ["ui", "web", "desktop", "gallery", "gallery-desktop", "gallery-web", "gallery-native", "example", "kit/*",
+    members: ["ui", "web", "desktop", "gallery", "gallery-desktop", "gallery-web", "gallery-native", "linux-host", "mac-host", "example", "kit/*",
         "renderer/host", "renderer/desktop", "renderer/input", "renderer/paint", "renderer/presenter", "renderer/recovery",
         "renderer/vulkan", "renderer/win32", "renderer/win32_vulkan", "renderer/x11", "renderer/x11_input",
-        "renderer/x11_text", "renderer/x11_vulkan", "renderer/appkit", "renderer/metal"
+        "renderer/x11_text", "renderer/x11_vulkan", "renderer/appkit", "renderer/metal", "renderer/metal_frame"
     ]
     toolchain: "0.0.23"
 }

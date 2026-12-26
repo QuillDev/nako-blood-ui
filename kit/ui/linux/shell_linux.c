@@ -340,7 +340,7 @@ static uint32_t gpu_px_for_pt(uint32_t pt, float es) {
     return (uint32_t)f;
 }
 
-// Snap a logical extent so wgpu's roundf(pt * es) pixel count stays divisible by Wayland's
+// Snap a logical extent so the renderer's roundf(pt * es) pixel count stays divisible by Wayland's
 // integer wl_surface buffer_scale (preventing fatal WL_SURFACE_ERROR_INVALID_SIZE).
 static uint32_t snap_pt_for_buffer_scale(uint32_t pt, float es, uint32_t bs) {
     if (pt < 1u) pt = 1u;
@@ -1443,8 +1443,7 @@ static uint64_t present_scene(
     BORROW_SHELL(s, host);
     if (!s || !s->gpu || atomic_load_explicit(&s->dead, memory_order_acquire) || ui_shell_core_is_closing(&s->core)) return 0;
     bool offscreen_only = (flags & UI_PRESENT_OFFSCREEN) != 0uLL;
-    // On windowed surfaces wgpu_linux only owns a live swapchain until dedicated offscreen_tex
-    // support lands there; fail closed rather than presenting an offscreen frame to the screen.
+    // Never present an offscreen frame to the visible swapchain.
     if (offscreen_only && s->kind != UI_SURFACE_HEADLESS) {
         errno = ENOSYS;
         return 0;
@@ -1636,7 +1635,7 @@ static void destroy_shell(LinuxShell *s, bool save_png) {
     if (save_png && s->kind == UI_SURFACE_HEADLESS && s->gpu && !s->headless_daemon && s->png_path) {
         bool ok = ui_gpu_save_png(s->gpu, s->png_path);
         printf("saved PNG: %s (%s)\n", s->png_path, ok ? "ok" : "FAILED");
-        printf("ui headless run (Blood + owned wgpu-native Vulkan + FreeType R8 atlas):\n");
+        printf("ui headless run (Blood + nako-renderer + FreeType R8 atlas):\n");
         printf("  last frame: %u quads, %u text runs, %u strokes, %u images, viewport %ux%u@%.0fx\n",
                s->last_quads, s->last_runs, s->last_strokes, s->last_images, s->w_pt, s->h_pt, (double)s->scale);
         printf("  frames: %u paint, %u relayout, %u rebuild\n", s->paint_n, s->relayout_n, s->rebuild_n);
@@ -1688,11 +1687,7 @@ uint64_t blood_linux_close(uint64_t host) {
 
 
 uint64_t blood_ui_capabilities(void) {
-#if !UI_LINUX_HAS_WGPU
-    return 0uLL;
-#endif
-#if UI_LINUX_HAS_WGPU
-    uint64_t caps = UI_CAP_UI_SCALE | UI_CAP_PANEL_ORIGIN;
+    uint64_t caps = UI_CAP_TRIS | UI_CAP_UI_SCALE | UI_CAP_PANEL_ORIGIN;
     // UI_CAP_A11Y stays gated off until a real org.a11y.Bus AT-SPI2 adapter with object
     // registration and siiva{sv} signals is wired (UI_LINUX_A11Y_ENABLED == 0).
 #if UI_LINUX_HAS_ATSPI && UI_LINUX_A11Y_ENABLED
@@ -1702,7 +1697,6 @@ uint64_t blood_ui_capabilities(void) {
     caps |= UI_CAP_IME;
 #endif
     return caps;
-#endif
 }
 
 static bool match_scripted_headless(void *ptr, void *ctx) {

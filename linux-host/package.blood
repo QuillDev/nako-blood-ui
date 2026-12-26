@@ -1,0 +1,12 @@
+/// Presentation for the kit's Wayland and XCB windows.
+Package {
+    name: "linux_host"
+    ffi: Ffi { symbols: ["nako_linux_*"] }
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "host", allow_ffi: true }
+        Dep { name: "paint" }
+        Dep { name: "presenter", allow_ffi: true }
+        Dep { name: "vulkan", allow_ffi: true }
+    ]
+}

@@ -1224,7 +1224,7 @@ UI_LINUX_INTERNAL bool open_x11(LinuxShell *s) {
     x11_set_identity(s);
     if (ui_shell_core_is_visible(&s->core)) xcb_map_window(s->xcb, s->xwin);
     xcb_flush(s->xcb);
-    UiSurface sd = { .kind = UI_SURFACE_XCB, .display = s->xcb, .xcb_window = s->xwin };
+    UiSurface sd = { .kind = UI_SURFACE_XCB, .display = s->xcb, .xcb_window = s->xwin, .xcb_depth = scr->root_depth };
     s->gpu = ui_gpu_create(&sd, s->w_pt, s->h_pt, s->scale);
     s->kind = UI_SURFACE_XCB;
     return s->gpu != NULL;
@@ -1250,7 +1250,7 @@ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
             const xcb_configure_notify_event_t *cn = (const xcb_configure_notify_event_t *)ev;
             uint32_t nw = 0u, nh = 0u;
             // Keep WM_NORMAL_HINTS PMinSize advisory: ConfigureNotify carries the real X11 drawable
-            // size, so clamping up would diverge the wgpu swapchain on tiling WMs or small displays.
+            // size, so clamping up would diverge the swapchain on tiling WMs or small displays.
             if (x11_configure_size_pt(cn->width, cn->height, effective_scale(s), &nw, &nh)) {
                 set_size(s, nw, nh);
             }

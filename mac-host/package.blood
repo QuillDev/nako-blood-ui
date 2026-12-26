@@ -1,0 +1,21 @@
+/// AppKit's WindowHost for the kit runner. Only macOS links the native shell.
+Package {
+    name: "mac_host"
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "host", allow_ffi: true }
+        Dep { name: "metal", allow_ffi: true }
+        Dep { name: "metal_frame", allow_ffi: true }
+        Dep { name: "vulkan", allow_ffi: true }
+        Dep { name: "paint" }
+        Dep { name: "presenter", allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["mac_frame_*"]
+        macos: Link {
+            c_sources: ["window.m", "text.m", "access.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wno-nullability-completeness"]
+            frameworks: ["AppKit", "Metal", "QuartzCore", "CoreText", "CoreGraphics", "Carbon", "UniformTypeIdentifiers"]
+        }
+    }
+}

@@ -1,6 +1,6 @@
 # Changes to Blood's UI kit
 
-The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0.19 (MIT, see `LICENSE`). Built with 0.0.23. Native hosts here are Linux and Android. Windows apps link `nako-renderer` instead of compiling a second host.
+The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0.19 (MIT, see `LICENSE`). Built with 0.0.23. The kit provides the Linux shell and Android host. Desktop apps link `nako-renderer` through the platform packages in the parent workspace.
 
 - `ui/text/sizes.blood` is new: text sizes and line breaks from a table of character widths that the host measures.
 - `web/surface.blood` lays text out with those sizes.
@@ -25,9 +25,10 @@ The shared kit uses Blood's `ui` and `ui.app` from 0.0.20, and `ui.web` from 0.0
 - `ui/android/` is a window for Android that draws with the renderer in `ui/linux/`. For it, `ui_gpu_set_window` moves the renderer to another window or takes it off the screen, and the renderer can be given its size in pixels (`ui/linux/ui_linux.h`, `ui/linux/wgpu_linux.c`).
 - The editor reads document text and revisions through the public accessors from Blood 0.0.23 (`doc/contract.blood`, `ui/editor.blood`, `ui/routing/ephemera.blood`).
 - Color emoji on Linux: runs draw emoji with the system's color font into a sheet of their own, and measure them by the same rules. Without such a font they stay ordinary text (`ui/linux/emoji_linux.h`, `ui/linux/text_linux.c`, `ui/linux/wgpu_linux.c`, `ui/linux/ui_linux.h`, `ui/linux/shaders.wgsl.inc`).
-- Linux windows keep their picture and draw only what changed. What a scroll only moved is copied to its new place (`ui/ui_damage.h`, `ui/linux/wgpu_linux.c`). For that, scrolled content is shown on whole pixels, and text that moved by whole pixels isn't loosened (`ui/routing/projection.blood`, `ui/routing/ephemera.blood`, `ui/window/core.blood`, `app/runner.blood`).
-- `ui/linux/`: shaped and measured lines are remembered, and without a graphics card two threads draw, 30 times a second at most (`ui/linux/text_linux.c`, `ui/linux/wgpu_linux.c`, `ui/linux/shell_linux.c`).
+- The wgpu backend keeps its picture and draws only what changed. What a scroll only moved is copied to its new place (`ui/ui_damage.h`, `ui/linux/wgpu_linux.c`). For that, scrolled content is shown on whole pixels, and text that moved by whole pixels isn't loosened (`ui/routing/projection.blood`, `ui/routing/ephemera.blood`, `ui/window/core.blood`, `app/runner.blood`).
+- `ui/linux/`: shaped and measured lines are remembered, and the shell limits frame rate on CPU fallback (`ui/linux/text_linux.c`, `ui/linux/wgpu_linux.c`, `ui/linux/shell_linux.c`).
 - `Runner.focused` says whether a window has the keyboard without asking the desktop about its display (`app/runner.blood`).
 - `ui/gpu/abi.blood` exposes `text_run_is_wrapped` for hosts using the 0.0.22 text interface. `ui/a11y.blood` exposes the label bytes to consumers on 0.0.23.
 - Functions that call the window or text host no longer impose a zero-allocation budget on the host. The Windows implementation allocates while measuring text. Pure layout and rendering functions keep their budgets.
 - `Runner.next` tells `update` which window a message came from, so windows can keep state of their own (`app/runner.blood`).
+- `ui/package.blood` and `ui/linux/`: desktop builds use `native_linux.c` instead of wgpu. It shapes text, sends a frame to `linux_host`, and copies CPU fallback pixels to XCB or Wayland shared memory. The shell passes its X11 depth and Wayland shared memory handle and advertises triangles without wgpu. The PNG and text measurement helpers in `wgpu_linux.c` are shared with Android.

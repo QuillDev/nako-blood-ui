@@ -1,0 +1,201 @@
+namespace mac_host
+
+/// One thread-pinned renderer per shell, including independent panel resources.
+linear struct Window {
+    output: metal_frame.Renderer
+    headless: bool
+    offscreen: presenter.Resources
+    surface: paint.Surface
+    used: [bool; 256] = [false; 256]
+}
+
+@target(os: "macos")
+@export("mac_frame_open")
+pub fn mac_frame_open(layer: u64) -> u64 {
+    provide { metal.Metal } {
+        let r = metal_frame.Renderer.new()
+        if layer != 0 && !r.attach(layer) { metal_frame.Renderer.close(move r); return 0 }
+        match std.hot.try_box_new<Window>(Window { output: move r, headless: layer == 0, offscreen: presenter.Resources.new(), surface: paint.Surface.new() }) {
+            .Ok(handle) => handle
+            .Err(window) => { let Window { output, .. } = window; metal_frame.Renderer.close(move output); 0 }
+        }
+    }
+}
+
+@target(os: "macos")
+@export("mac_frame_close")
+pub fn mac_frame_close(handle: u64) {
+    provide { metal.Metal } {
+        let window = std.hot.box_into_inner<Window>(handle)
+        let Window { output, .. } = window; metal_frame.Renderer.close(move output)
+    }
+}
+
+@target(os: "macos")
+@export("mac_frame_image")
+pub fn mac_frame_image(handle: u64, id: u64, rgba: [u8], w: u64, h: u64, stride: u64, bgra: u32) -> u64 {
+    if id > vulkan.PICTURES + vulkan.OUTSIDE || w == 0 || h == 0 || w > 16384 || h > 16384 || stride < w * 4 || stride > rgba.len() / h { return 0 }
+    let win = std.hot.box_take<Window>(handle)
+    let n = id
+    if n == 0 {
+        for i in 0..vulkan.PICTURES { if !win.used[i] { n = i + 1; break } }
+    }
+    let result: u64 = 0
+    if n != 0 {
+        let px = if stride == w * 4 { rgba[0..stride * h].to_vec() } else {
+            let packed: Vec<u8> = Vec.with_capacity(w * h * 4)
+            for y in 0..h { for b in rgba[y * stride..y * stride + w * 4] { packed.push(b) } }
+            move packed
+        }
+        if bgra != 0 {
+            for i in 0..w * h { let r = px[i * 4]; px[i * 4] = px[i * 4 + 2]; px[i * 4 + 2] = r }
+        }
+        let image = paint.Bitmap { w, h, px: move px }
+        let ok = if win.headless { win.offscreen.upload(n - 1, move image) } else { win.output.upload(n - 1, move image) }
+        if ok {
+            if n <= vulkan.PICTURES { win.used[n - 1] = true }
+            result = n
+        }
+    }
+    std.hot.box_put<Window>(handle, move win)
+    result
+}
+
+@target(os: "macos")
+@export("mac_frame_forget")
+pub fn mac_frame_forget(handle: u64, id: u64) {
+    if id == 0 || id > vulkan.PICTURES + vulkan.OUTSIDE { return }
+    let win = std.hot.box_take<Window>(handle)
+    let _ = if win.headless { win.offscreen.forget(id - 1) } else { win.output.forget(id - 1) }
+    if id <= vulkan.PICTURES { win.used[id - 1] = false }
+    std.hot.box_put<Window>(handle, move win)
+}
+
+/// CoreText returns positioned, atlas-backed glyphs. Only copy the mask on a cache miss.
+extern service Text {
+    fn shape(ctx: u64, run: ui.engine.TextRun, text: [u8], scroll: u32, mut out: [vulkan.GlyphInst]) -> u64 = "mac_frame_shape";
+    fn mask(ctx: u64, mut pixels: [u8]) = "mac_frame_mask";
+    fn changed(ctx: u64) -> u32 = "mac_frame_changed";
+    fn icon(ctx: u64, icon: ui.engine.IconRun, name: [u8], mut out: vulkan.GlyphInst) -> u32 = "mac_frame_icon";
+}
+
+struct Type {
+    glyphs: Vec<vulkan.GlyphInst> = []
+    bands: Vec<u32> = []
+    clips: Vec<ui.engine.ClipRect>
+    original: u64
+}
+
+fn Type.clip(t: Type, raw: simd<f32, 4>, indexed: bool) -> Option<ui.engine.ClipRect> {
+    if !indexed { return .Some(ui.engine.ClipRect { rect: raw, radii: std.simd.f32x4.splat(0.0) }) }
+    let ix = std.simd.f32x4.to_array(raw)[0].to_bits()
+    if ix == ui.engine.NO_CLIP { return .Some(ui.engine.clip_rect(ui.Rect.new(0.0, 0.0, 0.0, 0.0))) }
+    if ix.to_u64() >= t.original { return .None }
+    .Some(t.clips[ix.to_u64()])
+}
+
+fn ink(rgba: [u8; 4]) -> simd<f16, 4> {
+    let a = rgba[3].to_f32() / 255.0
+    std.simd.f32x4.from_array([ui.srgb_u8_to_linear(rgba[0]) * a, ui.srgb_u8_to_linear(rgba[1]) * a, ui.srgb_u8_to_linear(rgba[2]) * a, a]).to_f16()
+}
+
+fn Type.letters(mut t: Type, ctx: u64, r: ui.engine.TextRun, bytes: [u8]) needs { Text } {
+    let start = r.byte_off.to_u64()
+    let end = start + r.byte_len.to_u64()
+    if end > bytes.len() || start == end || r.size_milli == 0 || r.rgba[3] == 0 || t.clips.len() >= vulkan.MOST_CLIPS { return }
+    let .Some(c) = t.clip(r.clip, r.align & ui.engine.RUN_CLIP_INDEX != 0) else { return }
+    let b = std.simd.f32x4.to_array(c.rect)
+    let box = ui.Rect.new(b[0], b[1], b[2], b[3])
+    let v = std.simd.f32x4.to_array(r.rect)
+    let s = std.simd.f32x2.to_array(r.shift)
+    for p in v { if !std.f32.is_finite(p) { return } }
+    for p in s { if !std.f32.is_finite(p) { return } }
+    let area = ui.Rect.new(v[0] + s[0], v[1] + s[1], v[2], v[3])
+    // Fields translate text under a stationary clip. Never ellipsize the hidden part.
+    let scroll = s[0] < 0.0 && box.w > 0.0 && box.x >= v[0] - 0.5 && box.x + box.w <= v[0] + v[2] + 0.5
+    if scroll { area.w -= s[0] }
+    let ix = t.clips.len().to_u32() | (((r.align >> 4) & 3).to_u32() << 30)
+    if r.fade_y > 0.0 && box.h > 0.0 {
+        area.y = box.y
+        area.h = box.h
+        ix = ix | ((std.f32.min(r.fade_y, 255.0) * 64.0).to_u32() << 16)
+    }
+    let (cut, radii) = ui.engine.clip_rounded_to(box, std.simd.f32x4.to_array(c.radii), area, [0.0; 4])
+    if cut.w <= 0.0 || cut.h <= 0.0 { return }
+    let n = std.num.min(vulkan.MOST_GLYPHS - t.glyphs.len(), 2 * (end - start) + 8)
+    if n == 0 { return }
+    let band = if r.align & ui.engine.RUN_BANDED != 0 { std.simd.f32x4.to_array(r.clip)[1].to_bits() & 255 } else { 0 }
+    let key = band | (if r.align & 128 != 0 { 256 } else { 0 })
+    let color = ink(r.rgba)
+    provide { std.mem.Arena } {
+        let out = std.slice.new<vulkan.GlyphInst>(n, empty_glyph())
+        let count = Text.shape(ctx, r, bytes[start..end], if scroll { 1 } else { 0 }, mut out)
+        if count == 0 { return }
+        t.clips.push(ui.engine.clip_rect_rounded(cut, radii[0], radii[1], radii[2], radii[3]))
+        for i in 0..count {
+            let g = out[i]
+            g.clip_ix = ix
+            g.color = color
+            t.glyphs.push(g)
+            t.bands.push(key)
+        }
+    }
+}
+
+fn empty_glyph() -> vulkan.GlyphInst {
+    let z = std.simd.f16x2.splat(0.0)
+    vulkan.GlyphInst { pos: std.simd.f32x2.splat(0.0), size: z, uv_pos: z, uv_size: z, color: std.simd.f16x4.splat(0.0), clip_ix: 0 }
+}
+
+fn Type.symbol(mut t: Type, ctx: u64, r: ui.engine.IconRun, bytes: [u8]) needs { Text } {
+    let from = r.byte_off.to_u64()
+    let end = from + r.byte_len.to_u64()
+    if end > bytes.len() || end == from || r.kind & ui.engine.ICON_KIND_MASK == ui.engine.ICON_PREWARM || t.glyphs.len() >= vulkan.MOST_GLYPHS || t.clips.len() >= vulkan.MOST_CLIPS { return }
+    let .Some(c) = t.clip(r.clip, r.kind & ui.engine.ICON_CLIP_INDEX != 0) else { return }
+    let g = empty_glyph()
+    if Text.icon(ctx, r, bytes[from..end], mut g) == 0 { return }
+    let b = std.simd.f32x4.to_array(c.rect)
+    if b == [0.0; 4] { g.clip_ix = 0xffff } else { g.clip_ix = t.clips.len().to_u32(); t.clips.push(c) }
+    let tinted = r.kind & ui.engine.ICON_KIND_MASK == ui.engine.ICON_SYMBOL && r.weight & ui.engine.ICON_MULTICOLOR == 0
+    g.color = ink(if tinted { r.rgba } else { [160, 160, 160, r.rgba[3]] })
+    t.glyphs.push(g)
+    t.bands.push((r.weight & ui.engine.ICON_BAND_HI_MASK).to_u32() | ((r.kind & ui.engine.ICON_BAND_LO_MASK) >> 2).to_u32() | (if r.kind & ui.engine.ICON_OVERLAY != 0 { 256 } else { 0 }))
+}
+
+@target(os: "macos")
+@export("mac_frame_present")
+pub fn mac_frame_present(handle: u64, ctx: u64, w: u32, h: u32, scale: f32, side: f32,
+    quads: [ui.engine.QuadInst], tris: [ui.engine.TriInst], icons: [ui.engine.IconRun], runs: [ui.engine.TextRun],
+    bytes: [u8], strokes: [ui.engine.StrokeInst], images: [ui.engine.ImageInst], clips: [ui.engine.ClipRect]) -> u32 {
+    provide { metal.Metal, Text } {
+        let t = Type { clips: clips.to_vec(), original: clips.len() }
+        for i in icons { t.symbol(ctx, i, bytes) }
+        for r in runs { t.letters(ctx, r, bytes) }
+        let .Some(f) = host.kit_frame(w, h, scale, side, quads, tris, images, strokes, t.clips, t.glyphs, t.bands) else { return 0 }
+        let win = std.hot.box_take<Window>(handle)
+        defer std.hot.box_put<Window>(handle, move win)
+        if Text.changed(ctx) != 0 {
+            let mask = Vec.filled<u8>(vulkan.ATLAS * vulkan.ATLAS, 0)
+            Text.mask(ctx, mut mask.view_of_mut())
+            let _ = if win.headless { win.offscreen.atlas(move mask) } else { win.output.atlas(move mask) }
+        }
+        let px = std.f32.round(w.to_f32() * scale).to_u32()
+        let py = std.f32.round(h.to_f32() * scale).to_u32()
+        let shown = if win.headless { win.offscreen.draw(f, mut win.surface, px, py) } else { win.output.present(f, px, py).is_some() }
+        if shown { 1 } else { 0 }
+    }
+}
+
+@target(os: "macos")
+@export("mac_frame_read")
+pub fn mac_frame_read(handle: u64, mut dst: [u8]) -> u64 {
+    let win = std.hot.box_take<Window>(handle)
+    defer std.hot.box_put<Window>(handle, move win)
+    let pixels = win.surface.pixels()
+    if pixels.len() * 4 != dst.len() { return 0 }
+    for i in 0..pixels.len() {
+        let pixel = pixels[i]
+        for b in 0..4 { dst[i * 4 + b] = ((pixel >> (8 * b.to_u32())) & 255).to_u8() }
+    }
+    dst.len()
+}
