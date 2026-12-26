@@ -112,6 +112,8 @@ pub fn Paper.list<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, key: str, rows: [
     let scroll = scrolls.area(key, at, 0.0, list_height(rows, row_h))
     p.open(at)
     if rows.len() == 0 { p.write(spot(at.x, at.y + 24.0, at.w, 20.0), "No matches", Type { size: 14.0, align: .Center }) }
+    let moved = s.has_moved && p.is_pointed(at)
+    let highlight: Option<Spot> = .None
     let y = at.y + 4.0 - scroll.y
     let group = ""
     for i in 0..rows.len() {
@@ -120,9 +122,9 @@ pub fn Paper.list<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, key: str, rows: [
         let tall = row_tall(one.lines, row_h)
         let own = spot(at.x + 4.0, y, at.w - 8.0, tall)
         // The pointer only picks a row out once it moves, so opening a list under it changes nothing.
-        if own.has(p.pointer_x, p.pointer_y) && s.has_moved { s.active = i }
+        if moved && own.has(p.pointer_x, p.pointer_y) { s.active = i }
         if own.meets(at) {
-            if i == s.active { p.block(own, FILL, 11.0) }
+            if i == s.active { highlight = .Some(own) }
             let x = own.x + 10.0
             if one.picture is .Some(picture) {
                 p.picture(spot(x, y + (tall - picture.size) / 2.0, picture.size, picture.size), picture.sources, picture.letters)
@@ -136,6 +138,8 @@ pub fn Paper.list<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, key: str, rows: [
         }
         y += tall
     }
+    // A later row can take the highlight. Blocks still paint behind the words.
+    if highlight is .Some(one) { p.block(one, FILL, 11.0) }
     s.has_moved = false
     p.follows_pointer = true
 }

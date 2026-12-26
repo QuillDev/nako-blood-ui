@@ -30,6 +30,16 @@ pub struct Segments { pub label: str, pub words: Vec<str>, pub picked: u64 }
 /// `messages` has one for each word.
 pub fn Paper.segments<Msg: std.Clone>(mut p: Paper<Msg>, at: Spot, own: Segments, messages: [Msg]) {
     if p.is_loading { p.bar(at); return }
+    if own.words.is_empty() { return }
+    if p.skin is .Some(skin) {
+        let row = Row { at, gap: skin.segment_gap }
+        let w = (at.w + row.gap) / own.words.len().to_f32() - row.gap
+        for i in 0..own.words.len() {
+            let button = Button { label: own.words[i].clone(), is_on: i == own.picked }
+            p.button_named(row.next(w), button, "${own.label}: ${button.label}", messages[i].clone())
+        }
+        return
+    }
     p.block(at, FILL, at.h / 2.0)
     let w = (at.w - 6.0) / own.words.len().to_f32()
     p.slide(at, own)

@@ -1,22 +1,35 @@
-/// Buttons: a pill with words, or an icon.
+/// Buttons: a pill or a skinned surface with words, an icon, or both.
 namespace nako.ui
 
 @derive(Copy, Eq)
 pub enum ButtonKind { Quiet, Main, Plain, Outline }
 
-/// `label` is what it shows and what a screen reader says. `icon` is a 24-point path that goes before it. One that `is_off` is dimmed and does nothing.
-pub struct Button { pub label: str, pub kind: ButtonKind = .Quiet, pub size: f32 = 14.0, pub face: u8 = 1u8, pub is_off: bool = false, pub icon: str = "" }
+/// `label` is what it shows and what a screen reader says. `icon` is a 24-point path that goes before it.
+/// `is_on` marks a selection. One that `is_off` is dimmed and does nothing.
+pub struct Button { pub label: str, pub kind: ButtonKind = .Quiet, pub size: f32 = 14.0, pub face: u8 = 1u8, pub is_off: bool = false, pub is_on: bool = false, pub icon: str = "" }
+
+/// Plain and outlined buttons keep their explicit style unless selected.
+priv fn Button.has_surface(b: Button) -> bool { b.kind is .Quiet || b.kind is .Main || b.is_on }
 
 /// How wide a button is with `pad` on each side of its words.
-pub fn Paper.button_width<Msg>(p: Paper<Msg>, own: Button, pad: f32) -> f32 { p.text.width(own.label, own.face, own.size) + (if own.icon.len() > 0 { own.size + 10.0 } else { 0.0 }) + pad * 2.0 }
+pub fn Paper.button_width<Msg>(p: Paper<Msg>, own: Button, pad: f32) -> f32 {
+    if own.has_surface() && p.skin is .Some(skin) {
+        let (_, _, _, w) = skin.caption(p.text, own)
+        return w + pad * 2.0
+    }
+    p.text.width(own.label, own.face, own.size) + (if own.icon.len() > 0 { own.size + 10.0 } else { 0.0 }) + pad * 2.0
+}
 
 pub fn Paper.button<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, move msg: Msg) { p.button_named(at, own, own.label, move msg) }
 
 /// A button whose words don't say enough on their own. A screen reader says `name`.
 pub fn Paper.button_named<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, name: str, move msg: Msg) {
     if p.is_loading { p.bar(at); return }
-    let is_main = own.kind is .Main
-    if own.kind is .Outline { p.frame(at, PAPER, faded(PALE), at.h / 2.0) } else if !(own.kind is .Plain) { let fill = if is_main { ACCENT } else { FILL }; p.block(at, if own.is_off { faded(fill) } else { fill }, at.h / 2.0) }
+    let label = if name.is_empty() { own.label } else { name }
+    if own.has_surface() && p.skin is .Some(skin) { p.skinned_button(at, own, label, skin, move msg); return }
+    let kind = if own.is_on { ButtonKind.Main } else { own.kind }
+    let is_main = kind is .Main
+    if kind is .Outline { p.frame(at, PAPER, faded(PALE), at.h / 2.0) } else if !(kind is .Plain) { let fill = if is_main { ACCENT } else { FILL }; p.block(at, if own.is_off { faded(fill) } else { fill }, at.h / 2.0) }
     let ink = if is_main { ON_ACCENT } else if own.is_off { faded(INK) } else { INK }
     let look = Type { size: own.size, face: own.face, ink, align: .Center }
     if own.icon.len() > 0 {
@@ -25,7 +38,46 @@ pub fn Paper.button_named<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, name: s
         p.write(row.rest(), own.label, look)
     } else { p.write(at, own.label, look) }
     if own.is_off { return }
-    p.press(at, if name.len() > 0 { name } else { own.label }, at.h / 2.0, false, if is_main { Option<u32>.None } else { .Some(INK) }, move msg)
+    p.press(at, label, at.h / 2.0, own.is_on, if is_main { Option<u32>.None } else { .Some(INK) }, move msg)
+}
+
+/// Measure once for both layout and drawing. Fit the words after reserving the icon.
+priv fn ControlSkin.caption(skin: ControlSkin, text: ui.TextSizes, own: Button) -> (Type, f32, f32, f32) {
+    let look = Type { size: own.size, face: own.face, align: .Center }
+    let lift = 0.0f32
+    let width = if skin.font is .Some(font) {
+        look.size = font.size
+        look.face = font.face
+        lift = font.lift
+        if font.metrics.widths.is_empty() { text.width(own.label, look.face, 1.0) } else { font.metrics.width(own.label, REGULAR, 1.0) }
+    } else { text.width(own.label, look.face, 1.0) }
+    let w = width * look.size
+    if !own.icon.is_empty() { w += skin.icon_size; if !own.label.is_empty() { w += 6.0 } }
+    (look, width, lift, w)
+}
+
+priv fn Paper.skinned_button<Msg>(mut p: Paper<Msg>, at: Spot, own: Button, name: str, skin: ControlSkin, move msg: Msg) {
+    let active = own.is_on || own.kind is .Main
+    let enabled = !own.is_off && !p.is_still && p.holds(at)
+    if enabled && !active { p.follows_pointer = true }
+    p.plate(at, if active { .Active } else if enabled && p.is_pointed(at) { .Hover } else { .Normal })
+    let (look, width, lift, w) = skin.caption(p.text, own)
+    look.ink = if active { ON_ACCENT } else { INK }
+    if own.is_off { look.ink = faded(look.ink) }
+    let room = at.middle(std.f32.max(0.0, at.w - 16.0), at.h)
+    if !own.icon.is_empty() {
+        let edge = skin.icon_size
+        let row = Row { at: at.middle(std.f32.min(room.w, w), at.h), gap: 6.0 }
+        let area = if own.label.is_empty() { at } else { row.next(edge) }
+        p.icon(area.middle(edge, edge), own.icon, look.ink)
+        room = row.rest()
+    }
+    if !own.label.is_empty() && room.w > 0.0 {
+        look.size = std.f32.min(look.size, room.w / std.f32.max(1.0, width))
+        room.y -= look.size * lift
+        p.write(room, own.label, look)
+    }
+    if enabled { p.press(at, name, 0.0, own.is_on, .None, move msg) }
 }
 
 /// A round button with a 24-point icon path, drawn `size` wide. A screen reader says `label`.

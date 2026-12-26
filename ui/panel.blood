@@ -61,17 +61,54 @@ pub fn Paper.list_panel<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, at: Spo
     }
     let list = at.h - head - own.foot_h(look.row_h)
     let look = ListLook { extra: if own.foot is .Some(_) { 1 } else { 0 }, ..look }
-    let has_moved = s.has_moved
+    let y = at.y + head + list
+    let one = spot(at.x + 5.0, y + 5.0, at.w - 10.0, look.row_h)
+    if own.foot.is_some() && s.has_moved && p.is_pointed(one) { s.active = rows.len() }
     p.list(spot(at.x + 1.0, at.y + head, at.w - 2.0, list), key, rows, look, mut s, mut scrolls)
     if own.foot is .Some(foot) {
         p.open(at)
-        let y = at.y + head + list
         p.block(spot(at.x, y, at.w, 1.0), LINE, 0.0)
-        let one = spot(at.x + 5.0, y + 5.0, at.w - 10.0, look.row_h)
-        if has_moved && one.has(p.pointer_x, p.pointer_y) { s.active = rows.len() }
         if s.active == rows.len() { p.block(one, FILL, 11.0) }
         p.icon(spot(one.x + 10.0, one.y + (look.row_h - 16.0) / 2.0, 16.0, 16.0), foot.icon, INK)
         p.write(spot(one.x + 34.0, one.y, one.w, look.row_h), foot.label, Type { size: 14.0, face: MEDIUM })
         p.press(one, foot.label, 11.0, false, .None, foot.msg.clone())
     }
+}
+
+/// A dropdown's popup. `full_height` is the list height before filtering. Supply it
+/// to keep the search next to the dropdown even when only a few rows match.
+pub struct DropdownList {
+    pub from: Spot
+    pub full_height: f32 = 0.0
+    pub search: Option<TextField> = .None
+    pub search_h: f32 = 38.0
+    pub min_width: f32 = 224.0
+    pub pad: f32 = 6.0
+}
+
+fn DropdownList.layout(own: DropdownList, window: Spot, rows: f32) -> (Spot, Spot, Spot) {
+    let head = if own.search.is_some() { own.search_h + 8.0 } else { 0.0f32 }
+    let around = own.pad * 2.0 + head
+    let (_, w) = popup_width(window.w, own.from.x, std.f32.max(own.from.w, own.min_width))
+    let at = drop_spot(own.from, window, w, if own.full_height > 0.0 { own.full_height } else { rows }, around, 0.0)
+    let above = at.y < own.from.y
+    let height = std.f32.min(at.h, rows + around)
+    if above { at.y += at.h - height }
+    at.h = height
+    let list = at.middle(at.w - own.pad * 2.0, at.h - own.pad * 2.0)
+    let field = spot(list.x, if above { list.y + list.h - own.search_h } else { list.y }, list.w, own.search_h)
+    list.h -= head
+    if !above { list.y += head }
+    (at, field, list)
+}
+
+/// Draw after the cover. The caller filters the rows and handles the search like any text field.
+pub fn Paper.dropdown_list<Msg: std.Clone>(mut p: Paper<Msg>, window: Spot, own: DropdownList, key: str, rows: [Choice<Msg>], look: ListLook, mut s: ListState, mut scrolls: Scrolls) {
+    let (at, field, list) = own.layout(window, list_height(rows, look.row_h))
+    p.open(window)
+    p.shadow(at, if p.skin is .Some(skin) { skin.radius } else { 6.0f32 })
+    p.plate(at, .Normal)
+    if p.is_loading { return }
+    if own.search is .Some(search) { p.open(at); p.text_field(field, search) }
+    p.list(list, key, rows, look, mut s, mut scrolls)
 }
