@@ -1,5 +1,5 @@
-// Retain the kit's shell, text engine and headless PNG writer. Only the
-// desktop uses this adapter. Android still builds wgpu_linux.c directly.
+// Retain the kit's shell, text engine and headless PNG writer. Linux
+// desktops and Android use this adapter.
 #define _GNU_SOURCE
 #define UI_NATIVE 1
 #include <math.h>
@@ -16,6 +16,27 @@
 #include <wayland-client.h>
 #endif
 
+#ifdef __ANDROID__
+// The app's library loads after this one, so its renderer is looked up by name.
+#include <dlfcn.h>
+#include "../android/shell_android.h"
+static uint64_t (*nako_linux_open)(uint32_t kind, uint64_t display, uint64_t window);
+static void (*nako_linux_close)(uint64_t handle);
+static void (*nako_android_window)(uint64_t handle, uint64_t window);
+static uint32_t (*nako_linux_image)(uint64_t handle, uint64_t slot, const uint8_t *, uint64_t, uint64_t w, uint64_t h);
+static uint32_t (*nako_linux_show)(uint64_t handle, uint32_t w, uint32_t h, float scale, float side,
+    const QuadInst *, uint64_t, const TriInst *, uint64_t, const ImageInst *, uint64_t,
+    const StrokeInst *, uint64_t, const ClipRect *, uint64_t, const GlyphInst *, uint64_t,
+    const uint32_t *, uint64_t, const uint8_t *, uint64_t, uint32_t *, uint64_t);
+bool ui_android_renderer(void *library) {
+    *(void **)&nako_linux_open = dlsym(library, "nako_android_open");
+    *(void **)&nako_linux_close = dlsym(library, "nako_android_close");
+    *(void **)&nako_android_window = dlsym(library, "nako_android_window");
+    *(void **)&nako_linux_image = dlsym(library, "nako_android_image");
+    *(void **)&nako_linux_show = dlsym(library, "nako_android_show");
+    return nako_linux_open && nako_linux_close && nako_android_window && nako_linux_image && nako_linux_show;
+}
+#else
 // A library using only kit layout or measurement can link without linux_host.
 // The four callbacks are one unit: never create a window with a partial host.
 #pragma weak nako_linux_open
@@ -29,6 +50,7 @@ extern uint32_t nako_linux_show(uint64_t handle, uint32_t w, uint32_t h, float s
     const QuadInst *, uint64_t, const TriInst *, uint64_t, const ImageInst *, uint64_t,
     const StrokeInst *, uint64_t, const ClipRect *, uint64_t, const GlyphInst *, uint64_t,
     const uint32_t *, uint64_t, const uint8_t *, uint64_t, uint32_t *, uint64_t);
+#endif
 
 enum { GLYPHS = 32768, PICTURES = 256, IMAGES = 1024 };
 struct UiGpu {
@@ -75,6 +97,13 @@ void ui_gpu_resize(UiGpu *g, uint32_t w, uint32_t h, float scale) {
     g->ready = false;
     ui_text_set_scale(g->text, scale);
 }
+
+#ifdef __ANDROID__
+void ui_gpu_set_window(UiGpu *g, void *window) {
+    g->ready = false;
+    nako_android_window(g->handle, (uintptr_t)window);
+}
+#endif
 
 UiText *ui_gpu_text(UiGpu *g) { return g ? g->text : NULL; }
 bool ui_gpu_register_face(UiGpu *g, uint32_t face, const uint8_t *spec, uint64_t len, uint32_t weight) {
@@ -164,8 +193,9 @@ uint64_t ui_gpu_render_scene(UiGpu *g, const TriInst *tris, uint32_t tn, const Q
         g->pixels = NULL;
         g->pw = pw; g->ph = ph;
     }
-    if (!g->pixels) g->pixels = calloc((size_t)g->pw*g->ph, 4);
-    if (!g->pixels) return 0;
+    bool screen = g->surface.kind == UI_SURFACE_ANDROID;
+    if (!screen && !g->pixels) g->pixels = calloc((size_t)g->pw*g->ph, 4);
+    if (!screen && !g->pixels) return 0;
     if (cn) memcpy(g->clips, clips, sizeof(*clips)*cn);
     if (in) memcpy(g->images, images, sizeof(*images)*in);
     uint32_t frame_clips = cn, count = 0;
@@ -193,7 +223,7 @@ uint64_t ui_gpu_render_scene(UiGpu *g, const TriInst *tris, uint32_t tn, const Q
     bool dirty = ui_text_take_dirty(g->text, &lo, &hi);
     uint32_t result = nako_linux_show(g->handle, g->w, g->h, g->scale, side, quads, qn, tris, tn,
         g->images, in, strokes, sn, g->clips, cn, g->glyphs, count, g->keys, count,
-        dirty ? ui_text_atlas(g->text) : NULL, dirty ? UI_ATLAS_DIM*UI_ATLAS_DIM : 0, g->pixels, g->pw*g->ph);
+        dirty ? ui_text_atlas(g->text) : NULL, dirty ? UI_ATLAS_DIM*UI_ATLAS_DIM : 0, g->pixels, screen ? 0 : g->pw*g->ph);
     g->software = result == 2;
     g->ready = result == 1 || (g->software && blit(g));
     if (!g->ready) return 0;

@@ -1,0 +1,13 @@
+/// Presentation for the kit's Android window.
+Package {
+    name: "android_host"
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "host", allow_ffi: true }
+        Dep { name: "paint" }
+        Dep { name: "android", allow_ffi: true }
+        Dep { name: "android_vulkan", allow_ffi: true }
+        Dep { name: "vulkan", allow_ffi: true }
+    ]
+}
