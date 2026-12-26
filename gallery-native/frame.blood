@@ -1,0 +1,64 @@
+/// Replay the kit's point-space marks in the renderer's shared frame format.
+namespace gallery.native
+
+fn band(flags: u32) -> u32 { ((flags >> 8) & 255) | (if flags & 4 != 0 { 256 } else { 0 }) }
+
+fn clip(fb: ui.engine.FrameBuffers, index: u32) -> paint.Clip {
+    if index == std.u32.MAX { return paint.Clip {} }
+    let c = fb.clips[index.to_u64()]
+    paint.Clip { rect: c.rect, radii: c.radii }
+}
+
+// Thin dividers often start exactly on pixel centres. Put their edges on
+// device boundaries so both drivers cover the same number of pixels.
+fn snap(rect: simd<f32, 4>, scale: f32) -> simd<f32, 4> {
+    let v = std.simd.f32x4.to_array(rect)
+    for i in 0..2u64 {
+        if v[i + 2] == 1.0 {
+            v[i] = std.f32.round(v[i] * scale) / scale
+            v[i + 2] = std.f32.max(1.0, std.f32.round(scale)) / scale
+        }
+    }
+    std.simd.f32x4.from_array(v)
+}
+
+// Within each band the kit draws fills, triangles, strokes, then letters. Keep
+// declaration order within each kind and put overlay bands above all base bands.
+fn render(mut frame: vulkan.Frame, fb: ui.engine.FrameBuffers, bytes: [u8], scale: f32, sizes: ui.TextSizes) -> bool {
+    let order: Vec<(u32, u64, u64)> = []
+    for i in 0..fb.quads.len() { order.push((band(fb.quads[i].flags), 0, i)) }
+    for i in 0..fb.tris.len() { order.push((band(std.simd.u32x4.to_array(fb.tris[i].meta)[1]), 1, i)) }
+    for i in 0..fb.strokes.len() { order.push((band(std.simd.u32x4.to_array(fb.strokes[i].meta)[2]), 2, i)) }
+    for i in 0..fb.runs.len() {
+        let r = fb.runs[i]
+        if r.rgba[3] == 0 || r.byte_len == 0 { continue }
+        let b = if r.align & 8 != 0 { std.simd.f32x4.to_array(r.clip)[1].to_bits() & 255 } else { 0 }
+        order.push((b | (if r.align & 128 != 0 { 256 } else { 0 }), 3, i))
+    }
+    order.sort()
+    for (_, kind, i) in order {
+        let ok = match kind {
+            0 => {
+                let q = fb.quads[i]
+                let cut = if q.flags & 32 != 0 { clip(fb, q.flags >> 16) } else { paint.Clip { rect: q.clip } }
+                frame.quad(paint.Quad {
+                    rect: snap(q.rect, scale), kind: q.kind, squircle: q.flags & 1 != 0, prism: q.flags & 16 == 0
+                    radii: q.radii, border: q.border, fill: q.fill, second_ink: q.second_ink, shadow: q.shadow
+                }, cut)
+            }
+            1 => {
+                let t = fb.tris[i]
+                let m = std.simd.u32x4.to_array(t.meta)
+                frame.triangle(paint.Triangle { a: t.a, b: t.b, c: t.c, ink_a: t.ink_a, ink_b: t.ink_b, ink_c: t.ink_c, flags: m[1] }, clip(fb, m[0]))
+            }
+            2 => {
+                let s = fb.strokes[i]
+                let m = std.simd.u32x4.to_array(s.meta)
+                frame.stroke(paint.Stroke { ctrl: s.ctrl, end_w: s.end_w, arc: s.arc, ink: s.ink, duty: m[1], caps: m[2], kind: m[3] }, clip(fb, m[0]))
+            }
+            _ => letters(mut frame, fb, fb.runs[i], bytes, scale, sizes)
+        }
+        if !ok { return false }
+    }
+    true
+}
